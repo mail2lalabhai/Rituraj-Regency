@@ -1,0 +1,169 @@
+
+/* ===== CONFIG – edit these lines ===== */
+const SHEET_ID = '1HX1XBchu2cVcqgWlBM_5dat9_UAnPmwelTi_FroWO9s';
+const API_KEY  = 'AIzaSyDoz4N54mx1SU7m0TZHsbxlzF5YkgNhA9c';
+const REQUIRE_PIN = true;      // flats without a PIN row in the "Access" tab are blocked
+const EXCLUDE_FROM_TOTAL = ['211', '503'];   // flats left out of the home-page total and list (reports still open from the dropdown)
+const MAX_COLS = 'CZ', MAX_ROWS = 200;
+/* Expenses tab: items whose text contains any of these words get a "special" tag (still counted in totals) */
+const EXP_SPECIAL = ['tank 2','tanki','tank cover','tenk cover','tenk repair','lift drive','lift painting','nagar nigam','boring','old tank'];
+/* Category summary: first matching pattern wins; unmatched items go to "Other" */
+const EXP_CATS = [
+  ['Water tanker', /tenk[ae]r|tanker/i],
+  ['Guard salary', /guard|gaurd/i],
+  ['Electricity', /elec|bijli|mpbeb|light|bulb|charging/i],
+  ['Garbage (kachra)', /kachra|kachara|nagar nigam/i],
+  ['Lift', /lift/i],
+  ['Water tank & plumbing', /tank|tenk|plumb|boring|pipe|moter|motor|water bell|dvc/i],
+  ['Cleaning', /clean|safai|chamber|duct|jhadu|pocha|finayel|acid/i],
+  ['Repairs & other works', /repair|work/i]
+];
+/* ========================================= */
+
+const API = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;
+const MON = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+const MONFULL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const $ = id => document.getElementById(id);
+const app = $('app');
+function setNav(active) {
+  $('nav').innerHTML = `<a href="index.html" ${active === 'maint' ? 'aria-current="page"' : ''}>Maintenance</a><a href="expenses.html" ${active === 'exp' ? 'aria-current="page"' : ''}>Expenses</a>`;
+}
+const inr = n => '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN');
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const num = v => { if (typeof v === 'number') return v; const n = parseFloat(String(v ?? '').replace(/[₹,\s]/g, '')); return isNaN(n) ? 0 : n; };
+const norm = v => String(v ?? '').toLowerCase().replace(/[\s.]/g, '');
+const sha = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
+const hashPin = (flat, pin) => sha('rr|' + flat + '|' + pin);
+
+const state = { years: {}, access: {}, accessOk: false, sel: null, exp: {}, expSel: null };
+
+async function api(path) {
+  const r = await fetch(API + path + (path.includes('?') ? '&' : '?') + 'key=' + API_KEY);
+  if (!r.ok) throw new Error('Google Sheets returned ' + r.status + '. Check the sheet ID, API key and that the sheet is shared as "Anyone with the link – Viewer".');
+  return r.json();
+}
+
+/* Parse one year sheet by reading its header labels, not fixed column numbers. */
+function parseYear(title, rows) {
+  const h = rows.findIndex(r => norm(r[1]) === 'name');
+  if (h < 0) return null;
+  const hdr = rows[h], grp = rows[h + 1] || [], sub = rows[h + 2] || [];
+  const starts = [];
+  hdr.forEach((v, c) => { const m = MON.indexOf(norm(v).slice(0, 3)); if (m >= 0 && /^[a-z]+$/.test(norm(v))) starts.push({ c, m }); });
+  const dueCol = hdr.findIndex(v => norm(v) === 'totaldue');
+  const blocks = [];
+  starts.forEach((s, i) => {
+    if (/water/i.test(grp[s.c] || '')) return;           // water blocks are empty in the sheet; skipped
+    const end = i + 1 < starts.length ? starts[i + 1].c : (dueCol > 0 ? dueCol : sub.length + 4);
+    const b = { m: s.m };
+    for (let c = s.c; c < end; c++) {
+      const l = norm(sub[c]), g = norm(grp[c]);
+      if (l === 'olddue') b.old = c; else if (l === 'old+current') b.oc = c;
+      else if (l === 'received') b.rec = c; else if (l === 'tenk') b.tank = c;
+      if (g === 'comments') b.com = c;
+    }
+    if (b.oc !== undefined && b.rec !== undefined) blocks.push(b);
+  });
+  const flats = {};
+  for (const r of rows.slice(h + 3)) {
+    const flat = String(r[2] ?? '').trim();
+    if (norm(r[1]) === 'total') break;
+    if (!flat) continue;
+    const months = blocks.map(b => {
+      const old = num(r[b.old]), oc = num(r[b.oc]);
+      const rec = num(r[b.rec]), tank = b.tank !== undefined ? num(r[b.tank]) : 0;
+      return { m: b.m, old, billed: oc - old, rec, tank, bal: oc - rec - tank, comment: String(r[b.com] ?? '').trim() };
+    });
+    months.forEach((x, i) => { const n = months[i + 1]; if (n && Math.abs(n.old - x.bal) > 0.5) n.mismatch = x.bal; });
+    const last = [...months].reverse().find(x => x.billed || x.rec || x.tank);
+    flats[flat] = { name: String(r[1] ?? '').trim(), months, due: dueCol > 0 && r[dueCol] !== undefined ? num(r[dueCol]) : (last ? last.bal : 0) };
+  }
+  return { year: +title, flats };
+}
+
+/*EXP-PARSE-START*/
+/* Expences_<year>: month blocks side by side (Sr No, Paid By, Paid to/for, Amount, Comments); Paid By is never read. */
+function parseExp(title, rows) {
+  const FULL = MONFULL.map(m => m.toLowerCase());
+  const mr = rows.findIndex(r => r.filter(v => FULL.includes(norm(v))).length >= 3);
+  if (mr < 0) return parseExp2024(title, rows);
+  const hdr = rows[mr], sub = rows[mr + 1] || [], starts = [], months = {};
+  hdr.forEach((v, c) => { const m = FULL.indexOf(norm(v)); if (m >= 0) starts.push({ c, m }); });
+  starts.forEach((s, i) => {
+    const end = i + 1 < starts.length ? starts[i + 1].c : Math.max(hdr.length, sub.length) + 1;
+    let it, am, cm;
+    for (let c = s.c; c < end; c++) { const l = norm(sub[c]); if (l === 'paidto/for') it = c; else if (l === 'amount') am = c; else if (l === 'comments') cm = c; }
+    if (it === undefined || am === undefined) return;
+    const items = []; let sheetTotal = null;
+    for (const r of rows.slice(mr + 2)) {
+      if (norm(r[s.c]) === 'total') { sheetTotal = num(r[am]); break; }
+      const name = String(r[it] ?? '').trim(), amt = num(r[am]);
+      if (name && amt) items.push({ name, amt, comment: cm !== undefined ? String(r[cm] ?? '').trim() : '' });
+    }
+    months[s.m] = { items, sheetTotal };
+  });
+  return { year: +String(title).match(/20\d\d/)[0], months };
+}
+/* Old vertical layout (Expences_2024): "Aug-24" label, then Paid to / Amount rows until Total */
+function parseExp2024(title, rows) {
+  const months = {}; let cur = null;
+  for (const r of rows) {
+    let tag = r[5];
+    if (typeof tag === 'number' && tag > 40000) { tag = new Date(Math.round((tag - 25569) * 864e5)); tag = MON[tag.getUTCMonth()] + '-' + String(tag.getUTCFullYear()).slice(2); }
+    tag = String(tag ?? '').trim();
+    const mm = tag.match(/^([A-Za-z]{3})-(\d{2})$/);
+    if (mm) { const m = MON.indexOf(mm[1].toLowerCase()); cur = m >= 0 ? (months[m] = { items: [], sheetTotal: null }) : null; continue; }
+    if (!cur) continue;
+    const l = norm(tag);
+    if (!l || l === 'paidto') continue;
+    if (l === 'total') { cur.sheetTotal = num(r[6]); cur = null; continue; }
+    const amt = num(r[6]);
+    if (amt) cur.items.push({ name: tag, amt, comment: '' });
+  }
+  return { year: +String(title).match(/20\d\d/)[0], months };
+}
+/*EXP-PARSE-END*/
+
+async function load(need) {
+  const meta = await api('?fields=sheets.properties.title');
+  const titles = meta.sheets.map(s => s.properties.title);
+  const yrs = need.includes('years') ? titles.filter(t => /^20\d\d$/.test(t)).sort() : [];
+  const exps = need.includes('exp') ? titles.filter(t => /^expen[cs]es_20\d\d$/i.test(t)) : [];
+  const want = yrs.concat(exps, titles.includes('Access') ? ['Access'] : []);
+  const q = want.map(t => 'ranges=' + encodeURIComponent("'" + t + "'!A1:" + MAX_COLS + MAX_ROWS)).join('&');
+  const data = await api('/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&' + q);
+  data.valueRanges.forEach((vr, i) => {
+    const t = want[i], rows = vr.values || [];
+    if (t === 'Access') { state.accessOk = true; rows.forEach(r => { if (r[0] !== undefined && r[1]) state.access[String(r[0]).trim()] = String(r[1]).trim().toLowerCase(); }); }
+    else if (/^expen/i.test(t)) { const e = parseExp(t, rows); if (e) state.exp[e.year] = e; }
+    else { const y = parseYear(t, rows); if (y) state.years[y.year] = y; }
+  });
+  $('stamp').textContent = 'Loaded ' + new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+}
+
+const flatKeys = () => {
+  const ys = Object.keys(state.years).sort(); const set = new Set();
+  ys.forEach(y => Object.keys(state.years[y].flats).forEach(f => set.add(f)));
+  return [...set].sort((a, b) => (parseInt(a) || 9999) - (parseInt(b) || 9999) || a.localeCompare(b));
+};
+const latestYear = () => Math.max(...Object.keys(state.years).map(Number));
+
+/* ---------- PIN gate ---------- */
+function gate(flat, ok) {
+  ok = ok || (() => report(flat));
+  const key = 'rr_ok_' + flat, stored = state.access[flat];
+  if (sessionStorage.getItem(key) === stored && stored) return ok();
+  app.innerHTML = `<p><a href="${flat === 'EXPENSES' ? 'index.html' : '#'}">← ${flat === 'EXPENSES' ? 'Maintenance' : 'All flats'}</a></p><div class="card"><b>${flat === 'EXPENSES' ? 'Expenses' : 'Flat ' + esc(flat)}</b>
+    <p class="mute">Enter the PIN the committee gave you.</p>
+    <div class="row"><input id="pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off" aria-label="PIN"><button id="go">Open</button></div>
+    <label class="mute" style="display:block;margin-top:8px"><input type="checkbox" id="sp" style="display:inline;vertical-align:middle"> Show PIN</label>
+    <p id="msg" class="err"></p></div>`;
+  if (REQUIRE_PIN && !stored) { $('msg').textContent = 'No PIN is set for this flat yet. Please ask the committee.'; return; }
+  const submit = async () => {
+    if ((await hashPin(flat, $('pin').value.trim())) === stored) { sessionStorage.setItem(key, stored); ok(); }
+    else $('msg').textContent = 'That PIN is not correct.';
+  };
+  $('go').onclick = submit; $('pin').onkeydown = e => { if (e.key === 'Enter') submit(); };
+  $('sp').onchange = e => { $('pin').type = e.target.checked ? 'text' : 'password'; };
+  $('pin').focus();
+}

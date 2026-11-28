@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rituraj Regency – Expenses</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+<div class="wrap">
+<header><h1>Rituraj Regency · Expenses</h1><span class="mute" id="stamp"></span></header>
+<nav class="noprint nav" id="nav"></nav>
+<main id="app"><div class="card">Loading…</div></main>
+</div>
+<script src="common.js?v=1"></script>
+<script>
+/* ---------- Expenses: month-wise, year by year ---------- */
+function expView() {
+  const ys = Object.keys(state.exp).map(Number).filter(y => Object.values(state.exp[y].months).some(m => m.items.length)).sort();
+  if (!ys.length) { app.innerHTML = '<div class="card">No expense records found.</div>'; return; }
+  if (!state.expSel) state.expSel = new Set([ys[ys.length - 1]]);
+  const sel = state.expSel, chosen = ys.filter(y => sel.has(y));
+  const fm = v => (v < 0 ? '−' + inr(v) + ' Cr' : inr(v));
+  const special = n => EXP_SPECIAL.some(w => n.toLowerCase().includes(w));
+  const catOf = n => (EXP_CATS.find(([, re]) => re.test(n)) || ['Other'])[0];
+  let grand = 0;
+  const secs = chosen.map(y => {
+    const mo = state.exp[y].months;
+    const idx = Object.keys(mo).map(Number).filter(m => mo[m].items.length).sort((a, b) => a - b);
+    let yt = 0; const cats = {}, blocks = [];
+    for (let m = idx[0]; m <= idx[idx.length - 1]; m++) {
+      const d = mo[m];
+      if (!d || !d.items.length) { blocks.push(`<section class="mo card"><h2>${MONFULL[m]} ${y}</h2><p class="mute">No expenses entered yet.</p></section>`); continue; }
+      const t = d.items.reduce((s, x) => s + x.amt, 0); yt += t;
+      d.items.forEach(x => { const c = catOf(x.name); cats[c] = (cats[c] || 0) + x.amt; });
+      const bad = d.sheetTotal !== null && Math.abs(d.sheetTotal - t) > 0.5;
+      blocks.push(`<section class="mo card scroll"><h2>${MONFULL[m]} ${y}</h2><table><thead><tr><th>Item</th><th>Note</th><th>Amount</th></tr></thead><tbody>
+        ${d.items.map(x => `<tr><td>${esc(x.name)}${special(x.name) ? '<span class="tag">special</span>' : ''}</td><td class="c">${esc(x.comment)}</td><td>${fm(x.amt)}</td></tr>`).join('')}
+        <tr><th>Month total</th><th></th><th>${fm(t)}${bad ? ` <span class="flag" title="The sheet's own total for this month is ${inr(d.sheetTotal)}; the items add up to ${inr(t)}.">⚠</span>` : ''}</th></tr></tbody></table></section>`);
+    }
+    grand += yt;
+    const catRows = Object.entries(cats).sort((a, b) => b[1] - a[1]);
+    return `<h2 style="margin-top:18px">${y}</h2>
+      <section class="mo card scroll"><b>${y} by category</b><table><thead><tr><th>Category</th><th>Amount</th></tr></thead><tbody>
+        ${catRows.map(([c, v]) => `<tr><td>${esc(c)}</td><td>${fm(v)}</td></tr>`).join('')}
+        <tr><th>Year total</th><th>${fm(yt)}</th></tr></tbody></table></section>${blocks.join('')}`;
+  }).join('');
+  app.innerHTML = `<div class="pr"><h1>Rituraj Regency – Expenses Statement</h1><div>Years: ${chosen.join(', ') || 'none'} · Printed ${new Date().toLocaleDateString('en-IN')}</div></div>
+    <div class="card noprint"><b>Select years to view or print</b>
+      <div class="tabs" role="group" aria-label="Years">${ys.map(y => `<label class="yb"><input type="checkbox" data-y="${y}" ${sel.has(y) ? 'checked' : ''}> ${y}</label>`).join('')}
+        <button class="btn" id="eall">${chosen.length === ys.length ? 'Clear all' : 'Select all'}</button>
+        <button class="btn main" id="eprt" ${chosen.length ? '' : 'disabled'}>Print / Save PDF</button></div></div>
+    ${secs || '<div class="card mute">Select at least one year.</div>'}
+    ${chosen.length > 1 ? `<div class="card"><b>Total for selected years: ${fm(grand)}</b></div>` : ''}
+    <p class="mute">Cr = credit (money back, reduces the total). "special" marks one-off items that are still included in the totals. ⚠ means the items do not add up to the total written in the sheet.</p>`;
+  app.querySelectorAll('.yb input').forEach(cb => cb.onchange = () => { cb.checked ? sel.add(+cb.dataset.y) : sel.delete(+cb.dataset.y); expView(); });
+  $('eall').onclick = () => { chosen.length === ys.length ? sel.clear() : ys.forEach(y => sel.add(y)); expView(); };
+  $('eprt').onclick = () => window.print();
+}
+
+setNav('exp');
+load(['exp']).then(() => gate('EXPENSES', expView)).catch(e => { app.innerHTML = `<div class="card err">Could not load data. ${esc(e.message)}</div>`; });
+</script>
+</body>
+</html>
