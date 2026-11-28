@@ -1,5 +1,5 @@
 /* Builds the flat statement PDF in memory and hands it to the phone's share sheet (WhatsApp etc.). Loaded on demand. */
-window.rrSharePdf = async function (d) {
+window.rrBuildPdf = function (d) {
   const { jsPDF } = window.jspdf;
   const fmt = n => '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN');
   const cr = n => (n < 0 ? fmt(n) + ' Cr' : fmt(n));
@@ -48,6 +48,11 @@ window.rrSharePdf = async function (d) {
   const fname = 'Flat-' + d.flat + '_Statement_' + years.join('-') + '.pdf';
   const file = new File([doc.output('blob')], fname, { type: 'application/pdf' });
   const text = 'Rituraj Regency – maintenance statement for Flat ' + d.flat + ' (' + years.join(', ') + '). Pending now: ' + pending + '.';
+  return { doc, file, fname, text, pending };
+};
+
+window.rrSharePdf = async function (d) {
+  const { doc, file, fname, text } = window.rrBuildPdf(d);
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     await navigator.share({ files: [file], title: 'Maintenance statement – Flat ' + d.flat, text });
     return;

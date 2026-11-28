@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Rituraj Regency – Manager</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=1">
+<style>
+.f{margin:10px 0}.f label{display:block}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
+.ok-msg{color:var(--ok);font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>Rituraj Regency · Manager</h1><span class="mute" id="stamp"></span></header>
+<main id="app"><div class="card">Loading…</div></main>
+</div>
+<script src="common.js?v=2"></script>
+<script>
+/* ===== MANAGER CONFIG – paste your two values ===== */
+const OAUTH_CLIENT_ID   = 'PASTE_OAUTH_CLIENT_ID';
+const CONTACTS_SHEET_ID = 'PASTE_RR_CONTACTS_SHEET_ID';
+const WRITE_FROM_YEAR = 2026;           // earlier year tabs are read-only here
+const PAYMENTS_TAB = 'Payments', CONTACTS_TAB = 'Contacts', DRIVE_FOLDER = 'RR Statements';
+/* ================================================== */
+const SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile';
+const MHI = ['जनवरी','फ़रवरी','मार्च','अप्रैल','मई','जून','जुलाई','अगस्त','सितंबर','अक्टूबर','नवंबर','दिसंबर'];
+const MODES = { Cash: ['Cash', 'नकद'], UPI: ['UPI', 'UPI'], Cheque: ['Cheque', 'चेक'], Other: ['Other', 'अन्य'] };
+const S = 'https://sheets.googleapis.com/v4/spreadsheets/';
+const colName = i => { let s = '', n = i + 1; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
+const p2 = n => String(n).padStart(2, '0');
+const istNow = () => new Date(Date.now() + 19800000);
+const dTxt = d => p2(d.getUTCDate()) + '-' + MONFULL[d.getUTCMonth()].slice(0, 3) + '-' + String(d.getUTCFullYear()).slice(2);
+const stampTxt = d => dTxt(d) + ' ' + p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes());
+const isoDate = d => d.getUTCFullYear() + '-' + p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate());
+const isoToTxt = v => { const [y, m, d] = v.split('-').map(Number); return dTxt(new Date(Date.UTC(y, m - 1, d))); };
+const cellVal = vr => (vr.values && vr.values[0] && vr.values[0][0] !== undefined ? vr.values[0][0] : '');
+const duePair = d => [d > 0 ? inr(d) : d < 0 ? inr(d) + ' advance' : 'Nil', d > 0 ? inr(d) : d < 0 ? inr(d) + ' अग्रिम' : 'शून्य'];
+const phone = v => { const d = String(v ?? '').replace(/\D/g, ''); return d.length === 10 ? '91' + d : d.length === 12 && d.startsWith('91') ? d : d.length === 11 && d[0] === '0' ? '91' + d.slice(1) : ''; };
+const wa = (num, text) => 'https://wa.me/' + num + '?text=' + encodeURIComponent(text);
+
+/* ---------- Google sign-in ---------- */
+const auth = { token: null, exp: 0, email: '', name: '', given: '' };
+let tokenClient = null, waiter = null, contacts = null, lastSaved = null, seen = 0;
+function gsiReady() { tokenClient = google.accounts.oauth2.initTokenClient({ client_id: OAUTH_CLIENT_ID, scope: SCOPES, callback: onToken }); }
+async function onToken(r) {
+  if (r.error) { waiter && waiter.no(new Error(r.error)); return; }
+  auth.token = r.access_token; auth.exp = Date.now() + (r.expires_in - 60) * 1000;
+  try {
+    const u = await (await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + auth.token } })).json();
+    auth.email = u.email || ''; auth.name = u.name || u.email || ''; auth.given = u.given_name || u.name || '';
+    waiter && waiter.ok();
+  } catch (e) { waiter && waiter.no(e); }
+}
+function signIn() {
+  if (!tokenClient) return Promise.reject(new Error('Google sign-in has not loaded yet. Check your internet and try again.'));
+  return new Promise((ok, no) => { waiter = { ok, no }; tokenClient.requestAccessToken({ prompt: auth.token ? '' : 'select_account' }); });
+}
+async function tapi(url, opts = {}) {
+  if (!auth.token || Date.now() > auth.exp) await signIn();
+  const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + auth.token } });
+  if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (e) {} throw new Error(r.status + ' ' + m); }
+  return r.status === 204 ? null : r.json();
+}
+
+/* ---------- Data ---------- */
+async function loadData() {
+  const meta = await tapi(S + SHEET_ID + '?fields=sheets.properties.title');
+  state.titles = meta.sheets.map(s => s.properties.title);
+  const yrs = state.titles.filter(t => /^20\d\d$/.test(t)).sort();
+  const q = yrs.map(t => 'ranges=' + encodeURIComponent("'" + t + "'!A1:" + MAX_COLS + MAX_ROWS)).join('&');
+  const d = await tapi(S + SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&' + q);
+  state.years = {};
+  d.valueRanges.forEach((vr, i) => { const y = parseYear(yrs[i], vr.values || []); if (y) state.years[y.year] = y; });
+}
+async function loadContacts() {
+  contacts = null;
+  if (/^PASTE/.test(CONTACTS_SHEET_ID)) return;
+  const d = await tapi(S + CONTACTS_SHEET_ID + '/values/' + encodeURIComponent("'" + CONTACTS_TAB + "'!A1:F300") + '?valueRenderOption=UNFORMATTED_VALUE');
+  contacts = {};
+  (d.values || []).forEach(r => { const f = String(r[0] ?? '').trim(); if (!f || norm(f) === 'flat') return; contacts[f] = { ownerName: String(r[1] ?? '').trim(), owner: phone(r[2]), tenantName: String(r[3] ?? '').trim(), tenant: phone(r[4]) }; });
+}
+const contactsFor = flat => { const c = contacts && contacts[flat]; if (!c) return []; return [c.owner && { label: 'Owner', name: c.ownerName, num: c.owner }, c.tenant && { label: 'Tenant', name: c.tenantName, num: c.tenant }].filter(Boolean); };
+const btnLabel = (verb, c) => `${verb} ${c.label}${c.name ? ' (' + esc(c.name) + ')' : ''} …${c.num.slice(-4)}`;
+
+/* ---------- Screens ---------- */
+function signInScreen(msg) {
+  app.innerHTML = `<div class="card"><b>Manager sign-in</b>
+    <p class="mute">Sign in with the Google account that has been given edit access to the maintenance sheet. Only those accounts can save entries.</p>
+    <button class="btn main" id="si">Sign in with Google</button><p id="siMsg" class="err">${esc(msg || '')}</p></div>`;
+  $('si').onclick = async () => {
+    try { $('si').disabled = true; await signIn(); $('siMsg').textContent = 'Loading data…'; await loadData(); try { await loadContacts(); } catch (e) { contacts = null; state.contactsErr = e.message; } mainUI(); loadShareLib().catch(() => {}); }
+    catch (e) { signInScreen('Sign-in or loading failed: ' + e.message); }
+  };
+}
+function mainUI() {
+  const wy = Object.keys(state.years).map(Number).filter(y => y >= WRITE_FROM_YEAR).sort();
+  if (!wy.length) { app.innerHTML = '<div class="card err">No year tab from ' + WRITE_FROM_YEAR + ' onwards was found in the sheet.</div>'; return; }
+  const now = istNow(), cy = wy.includes(now.getUTCFullYear()) ? now.getUTCFullYear() : wy[wy.length - 1];
+  const opts = (arr, sel) => arr.map(([v, t]) => `<option value="${v}" ${String(v) === String(sel) ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  app.innerHTML = `
+    <div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <button class="btn" id="out" style="float:right">Sign out</button></div>
+    <div class="card"><b>Record a payment</b>
+      <div class="f"><label class="mute" for="mFlat">Flat</label><select id="mFlat">${opts(flatKeys().map(f => [f, f]), '')}</select></div>
+      <div class="two"><div class="f"><label class="mute" for="mYear">Year</label><select id="mYear">${opts(wy.map(y => [y, y]), cy)}</select></div>
+        <div class="f"><label class="mute" for="mMonth">Month</label><select id="mMonth">${opts(MONFULL.map((m, i) => [i, m]), now.getUTCMonth())}</select></div></div>
+      <div id="mInfo" class="mute"></div>
+      <div class="f"><label class="mute" for="mAmt">New total received for this month (₹) – replaces the current value</label><input id="mAmt" type="number" inputmode="decimal" min="0" step="any"></div>
+      <div class="two"><div class="f"><label class="mute" for="mMode">Mode</label><select id="mMode">${opts(Object.keys(MODES).map(k => [k, k]), 'Cash')}</select></div>
+        <div class="f"><label class="mute" for="mDate">Date paid</label><input id="mDate" type="date" value="${isoDate(now)}"></div></div>
+      <div class="f"><label class="mute" for="mNote">Note (shown publicly in the flat report)</label><input id="mNote" maxlength="80"></div>
+      <button class="btn main" id="mSave">Save payment</button><p id="mMsg"></p></div>
+    <div id="rcpt"></div><div id="stmt"></div>`;
+  $('out').onclick = () => { if (auth.token && window.google) google.accounts.oauth2.revoke(auth.token, () => {}); auth.token = null; contacts = null; lastSaved = null; signInScreen(); };
+  ['mFlat', 'mYear', 'mMonth'].forEach(id => $(id).onchange = () => { info(); if (id === 'mFlat') stmtUI(); });
+  $('mSave').onclick = save;
+  info(); stmtUI();
+}
+function target() {
+  const flat = $('mFlat').value, year = +$('mYear').value, month = +$('mMonth').value;
+  const f = state.years[year] && state.years[year].flats[flat];
+  const m = f && f.months.find(x => x.m === month);
+  return { flat, year, month, f, m };
+}
+function info() {
+  const { flat, year, f, m } = target();
+  if (!m) { $('mInfo').innerHTML = '<span class="err">This flat/month is not in the sheet.</span>'; seen = 0; return; }
+  seen = m.rec;
+  const latest = state.years[latestYear()].flats[flat];
+  $('mInfo').innerHTML = `${f.name ? esc(f.name) + ' · ' : ''}Billed this month ${inr(m.billed)} · Received now <b>${inr(m.rec)}</b> · Pending now <b>${inr(latest ? latest.due : f.due)}</b>${m.rc === undefined || m.cc === undefined ? ' <span class="err">(no Received/Comments column for this month)</span>' : ''}`;
+}
+
+/* ---------- Save payment ---------- */
+async function save() {
+  const msg = $('mMsg'), btn = $('mSave');
+  const { flat, year, month, f, m } = target();
+  const amt = Number($('mAmt').value), mode = $('mMode').value, dateV = $('mDate').value, note = $('mNote').value.trim();
+  const fail = t => { msg.className = 'err'; msg.textContent = t; btn.disabled = false; };
+  if ($('mAmt').value === '' || !isFinite(amt) || amt < 0) return fail('Enter the new total received (0 or more).');
+  if (!m || m.rc === undefined || m.cc === undefined) return fail('This flat/month has no Received/Comments column in the sheet.');
+  if (year < WRITE_FROM_YEAR) return fail('Only ' + WRITE_FROM_YEAR + ' and later can be edited here.');
+  btn.disabled = true; msg.className = 'mute'; msg.textContent = 'Checking the sheet…';
+  try {
+    const recA = `'${year}'!${colName(m.rc)}${f.row + 1}`, comA = `'${year}'!${colName(m.cc)}${f.row + 1}`;
+    const cur = await tapi(S + SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&ranges=' + encodeURIComponent(recA) + '&ranges=' + encodeURIComponent(comA));
+    const curRec = num(cellVal(cur.valueRanges[0])), curCom = String(cellVal(cur.valueRanges[1])).trim();
+    if (Math.abs(curRec - seen) > 0.5) { await loadData(); info(); return fail('Someone else changed this cell (now ' + inr(curRec) + '). The page has been refreshed; please check and save again.'); }
+    if (amt < curRec - 0.5 && !confirm('The new total (' + inr(amt) + ') is LOWER than the current ' + inr(curRec) + '. Save anyway?')) return fail('Not saved.');
+    const now = istNow(), paidTxt = dateV ? isoToTxt(dateV) : dTxt(now);
+    const entry = `Was ${inr(curRec)} → ${inr(amt)} (${mode}, paid ${paidTxt}) · ${stampTxt(now)}${auth.given ? ' · by ' + auth.given : ''}${note ? ' · ' + note : ''}`;
+    msg.textContent = 'Saving…';
+    await tapi(S + SHEET_ID + '/values:batchUpdate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ valueInputOption: 'RAW', data: [{ range: recA, values: [[amt]] }, { range: comA, values: [[curCom ? curCom + ' | ' + entry : entry]] }] }) });
+    const receipt = 'RR-' + now.getUTCFullYear() + p2(now.getUTCMonth() + 1) + p2(now.getUTCDate()) + '-' + p2(now.getUTCHours()) + p2(now.getUTCMinutes()) + '-' + flat;
+    let auditOk = true;
+    try {
+      await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + PAYMENTS_TAB + "'!A:M") + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ values: [[receipt, stampTxt(now), auth.email, auth.name, flat, year, MONFULL[month], curRec, amt, mode, paidTxt, note, recA]] }) });
+    } catch (e) { auditOk = false; }
+    await loadData(); info();
+    const latest = state.years[latestYear()].flats[flat];
+    lastSaved = { flat, year, month, prev: curRec, total: amt, paid: amt - curRec, mode, dateTxt: paidTxt, receipt, due: latest ? latest.due : 0 };
+    $('mAmt').value = ''; $('mNote').value = ''; btn.disabled = false;
+    msg.className = 'ok-msg'; msg.textContent = 'Saved. ' + (auditOk ? '' : '⚠ The audit row could not be added to the "' + PAYMENTS_TAB + '" tab – please check that the tab exists.');
+    rcptUI();
+  } catch (e) { fail('Could not save: ' + e.message + (/403/.test(e.message) ? ' (this account may not be allowed to edit that cell)' : '')); }
+}
+
+/* ---------- Receipt ---------- */
+function receiptMsg(r) {
+  const mi = MODES[r.mode] || MODES.Other, [dEn, dHi] = duePair(r.due), part = r.prev > 0;
+  return `Rituraj Regency – Payment Receipt\nReceipt no: ${r.receipt}\nFlat: ${r.flat}\nFor: ${MONFULL[r.month]} ${r.year}\nAmount received: ${inr(r.paid)} (${mi[0]}) on ${r.dateTxt}\n${part ? 'Total received for the month: ' + inr(r.total) + '\n' : ''}Pending balance: ${dEn}\nThank you.\n\n` +
+    `ऋतुराज रीजेंसी – भुगतान रसीद\nरसीद क्र.: ${r.receipt}\nफ्लैट: ${r.flat}\nमाह: ${MHI[r.month]} ${r.year}\nप्राप्त राशि: ${inr(r.paid)} (${mi[1]}) दिनांक ${r.dateTxt}\n${part ? 'माह की कुल प्राप्त राशि: ' + inr(r.total) + '\n' : ''}बकाया राशि: ${dHi}\nधन्यवाद।`;
+}
+function rcptUI() {
+  const r = lastSaved, box = $('rcpt');
+  if (!r) { box.innerHTML = ''; return; }
+  if (r.paid <= 0) { box.innerHTML = '<div class="card mute">Correction recorded (the total went down or stayed the same), so no receipt is offered.</div>'; return; }
+  const cs = contactsFor(r.flat), text = receiptMsg(r);
+  box.innerHTML = `<div class="card"><b>Receipt ${esc(r.receipt)}</b> <span class="mute">Flat ${esc(r.flat)} · ${inr(r.paid)} · ${MONFULL[r.month]} ${r.year}</span>
+    <div style="margin-top:8px">${cs.length ? cs.map(c => `<a class="btn main" target="_blank" rel="noopener" href="${wa(c.num, text)}">${btnLabel('WhatsApp receipt to', c)}</a>`).join('') : `<span class="mute">${contacts ? 'No mobile number found for this flat in RR Contacts.' : 'RR Contacts is not connected' + (state.contactsErr ? ' (' + esc(state.contactsErr) + ')' : '') + '.'}</span> <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Open WhatsApp without a number</a>`}</div></div>`;
+}
+
+/* ---------- Statement (PDF link via Drive, or PDF file via share sheet) ---------- */
+function stmtUI() {
+  const flat = $('mFlat').value, ys = Object.keys(state.years).map(Number).filter(y => state.years[y].flats[flat]).sort();
+  const cs = contactsFor(flat);
+  $('stmt').innerHTML = `<div class="card"><b>Send statement – Flat ${esc(flat)}</b>
+    <div class="tabs">${ys.map(y => `<label class="yb"><input type="checkbox" class="sy" value="${y}" ${y === ys[ys.length - 1] ? 'checked' : ''}> ${y}</label>`).join('')}</div>
+    <button class="btn main" id="stLink">Prepare PDF link</button> <button class="btn" id="stFile">Share PDF file (choose contact)</button>
+    <p class="mute">${cs.length ? 'Numbers on file: ' + cs.map(c => c.label + ' …' + c.num.slice(-4)).join(', ') : 'No mobile number on file for this flat.'} The PDF link is saved in the "${DRIVE_FOLDER}" folder of your Google Drive and works for anyone who has the link.</p>
+    <div id="stOut"></div><button class="btn" id="stClean">Delete statements older than 7 days</button></div>`;
+  $('stLink').onclick = () => withBtn('stLink', prepLink); $('stFile').onclick = () => withBtn('stFile', shareFile); $('stClean').onclick = () => withBtn('stClean', cleanup);
+}
+async function withBtn(id, fn) {
+  const b = $(id), label = b.textContent; b.disabled = true;
+  try { await fn(); } catch (e) { if (!e || e.name !== 'AbortError') $('stOut').innerHTML = '<p class="err">' + esc((e && e.message) || e) + '</p>'; }
+  b.disabled = false; b.textContent = label;
+}
+function stmtData() {
+  const flat = $('mFlat').value, chosen = [...app.querySelectorAll('.sy')].filter(x => x.checked).map(x => +x.value);
+  if (!chosen.length) throw new Error('Tick at least one year.');
+  const top = state.years[latestYear()].flats[flat] || state.years[chosen[chosen.length - 1]].flats[flat];
+  return { flat, chosen, d: { flat, name: top.name, due: top.due, years: reportData(flat, chosen) } };
+}
+async function prepLink() {
+  const { flat, chosen, d } = stmtData();
+  $('stOut').innerHTML = '<p class="mute">Preparing…</p>';
+  if (!window.rrBuildPdf) await loadShareLib();
+  const built = window.rrBuildPdf(d);
+  const folder = await findFolder(true), link = await uploadPdf(built.file, folder);
+  const [dEn, dHi] = duePair(d.due), yrs = chosen.join(', ');
+  const text = `Rituraj Regency – maintenance statement, Flat ${flat} (${yrs}): ${link}\nPending now: ${dEn}\n\nऋतुराज रीजेंसी – फ्लैट ${flat} का रखरखाव विवरण (${yrs}): ${link}\nबकाया: ${dHi}`;
+  const cs = contactsFor(flat);
+  $('stOut').innerHTML = `<p class="ok-msg">PDF ready.</p><p class="mute" style="word-break:break-all">${esc(link)}</p>` +
+    (cs.length ? cs.map(c => `<a class="btn main" target="_blank" rel="noopener" href="${wa(c.num, text)}">${btnLabel('WhatsApp statement to', c)}</a>`).join('') : '') +
+    `<a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Open WhatsApp (choose contact)</a>`;
+}
+async function shareFile() {
+  const { d } = stmtData();
+  if (!window.rrSharePdf) { $('stFile').textContent = 'Preparing…'; await loadShareLib(); $('stOut').innerHTML = '<p class="mute">Ready – tap "Share PDF file" again.</p>'; return; }
+  await window.rrSharePdf(d);
+}
+async function findFolder(create) {
+  const q = encodeURIComponent(`name='${DRIVE_FOLDER}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+  const l = await tapi('https://www.googleapis.com/drive/v3/files?q=' + q + '&fields=files(id)');
+  if (l.files.length) return l.files[0].id;
+  if (!create) return null;
+  return (await tapi('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: DRIVE_FOLDER, mimeType: 'application/vnd.google-apps.folder' }) })).id;
+}
+async function uploadPdf(file, folderId) {
+  const b = 'rrb' + Date.now();
+  const body = new Blob(['--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n', JSON.stringify({ name: file.name, parents: [folderId] }), '\r\n--' + b + '\r\nContent-Type: application/pdf\r\n\r\n', file, '\r\n--' + b + '--']);
+  const f = await tapi('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body });
+  await tapi('https://www.googleapis.com/drive/v3/files/' + f.id + '/permissions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'reader', type: 'anyone' }) });
+  return f.webViewLink;
+}
+async function cleanup() {
+  const fid = await findFolder(false);
+  if (!fid) { $('stOut').innerHTML = '<p class="mute">Nothing to delete.</p>'; return; }
+  const cutoff = new Date(Date.now() - 7 * 864e5).toISOString();
+  const l = await tapi('https://www.googleapis.com/drive/v3/files?q=' + encodeURIComponent(`'${fid}' in parents and createdTime < '${cutoff}' and trashed=false`) + '&fields=files(id)&pageSize=100');
+  for (const f of l.files) await tapi('https://www.googleapis.com/drive/v3/files/' + f.id, { method: 'DELETE' });
+  $('stOut').innerHTML = '<p class="ok-msg">Deleted ' + l.files.length + ' old statement(s).</p>';
+}
+
+/* ---------- #setup: ranges the owner leaves unprotected for managers ---------- */
+async function setupView() {
+  await load(['years']);
+  const ys = Object.keys(state.years).map(Number).filter(y => y >= WRITE_FROM_YEAR).sort();
+  app.innerHTML = '<div class="card"><b>Protection setup</b><p class="mute">For each year tab: Data → Protect sheets and ranges → Add a sheet → choose the tab → Set permissions → Restrict who can edit (only you) → tick "Except certain cells" and add these ranges.</p></div>' +
+    ys.map(y => {
+      const fl = Object.values(state.years[y].flats), r1 = Math.min(...fl.map(f => f.row)) + 1, r2 = Math.max(...fl.map(f => f.row)) + 1;
+      const first = fl[0].months, cols = [...new Set(first.flatMap(x => [x.rc, x.cc]).filter(c => c !== undefined))].sort((a, b) => a - b);
+      return `<div class="card"><b>${y}</b><p><code>${cols.map(c => colName(c) + r1 + ':' + colName(c) + r2).join(', ')}</code></p></div>`;
+    }).join('') + '<p class="mute">Also protect every other tab (owner only) except "' + PAYMENTS_TAB + '", which managers must be able to edit.</p>';
+}
+
+if (location.hash === '#setup') setupView().catch(e => { app.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; });
+else if (/^PASTE/.test(OAUTH_CLIENT_ID)) app.innerHTML = '<div class="card"><b>Not set up yet</b><p class="mute">Paste the OAuth client ID and the RR Contacts sheet ID at the top of manager.html (see SETUP-manager.md).</p></div>';
+else signInScreen();
+</script>
+<script src="https://accounts.google.com/gsi/client" async defer onload="gsiReady()"></script>
+</body>
+</html>

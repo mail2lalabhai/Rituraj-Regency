@@ -65,18 +65,19 @@ function parseYear(title, rows) {
     if (b.oc !== undefined && b.rec !== undefined) blocks.push(b);
   });
   const flats = {};
-  for (const r of rows.slice(h + 3)) {
+  for (let ri = h + 3; ri < rows.length; ri++) {
+    const r = rows[ri];
     const flat = String(r[2] ?? '').trim();
     if (norm(r[1]) === 'total') break;
     if (!flat) continue;
     const months = blocks.map(b => {
       const old = num(r[b.old]), oc = num(r[b.oc]);
       const rec = num(r[b.rec]), tank = b.tank !== undefined ? num(r[b.tank]) : 0;
-      return { m: b.m, old, billed: oc - old, rec, tank, bal: oc - rec - tank, comment: String(r[b.com] ?? '').trim() };
+      return { m: b.m, old, billed: oc - old, rec, tank, bal: oc - rec - tank, comment: String(r[b.com] ?? '').trim(), rc: b.rec, cc: b.com };
     });
     months.forEach((x, i) => { const n = months[i + 1]; if (n && Math.abs(n.old - x.bal) > 0.5) n.mismatch = x.bal; });
     const last = [...months].reverse().find(x => x.billed || x.rec || x.tank);
-    flats[flat] = { name: String(r[1] ?? '').trim(), months, due: dueCol > 0 && r[dueCol] !== undefined ? num(r[dueCol]) : (last ? last.bal : 0) };
+    flats[flat] = { row: ri, name: String(r[1] ?? '').trim(), months, due: dueCol > 0 && r[dueCol] !== undefined ? num(r[dueCol]) : (last ? last.bal : 0) };
   }
   return { year: +title, flats };
 }
@@ -166,4 +167,19 @@ function gate(flat, ok) {
   $('go').onclick = submit; $('pin').onkeydown = e => { if (e.key === 'Enter') submit(); };
   $('sp').onchange = e => { $('pin').type = e.target.checked ? 'text' : 'password'; };
   $('pin').focus();
+}
+
+/* ---------- Shared: statement PDF helpers (libraries load on demand) ---------- */
+const SHARE_LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js', 'rr-fonts.js?v=1', 'share-pdf.js?v=2'];
+const loadJs = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src.split('/').pop())); document.head.appendChild(s); });
+let shareLib = null;
+const loadShareLib = () => shareLib || (shareLib = (async () => { for (const u of SHARE_LIBS) await loadJs(u); })().catch(e => { shareLib = null; throw e; }));
+function reportData(flat, chosen) {
+  return chosen.map(y => {
+    const f = state.years[y].flats[flat];
+    const rows = f.months.filter(x => x.billed || x.rec || x.tank || x.comment);
+    return { year: y, name: f.name, tB: rows.reduce((s, x) => s + x.billed, 0), tR: rows.reduce((s, x) => s + x.rec + x.tank, 0),
+      rows: rows.map(x => ({ m: MONFULL[x.m].slice(0, 3), old: x.old, billed: x.billed, paid: x.rec + x.tank, bal: x.bal, note: (x.tank ? 'Incl. special tank levy. ' : '') + x.comment })) };
+  });
 }
