@@ -14,7 +14,7 @@
 <nav class="noprint nav" id="nav"></nav>
 <main id="app"><div class="card">Loading…</div></main>
 </div>
-<script src="common.js?v=1"></script>
+<script src="common.js?v=2"></script>
 <script>
 /* ---------- Home ---------- */
 function home() {
@@ -33,21 +33,6 @@ function home() {
       <p class="mute">${cleared} flats are fully paid or in advance.</p></div>`;
   $('pick').onchange = e => e.target.value && (location.hash = 'flat=' + encodeURIComponent(e.target.value));
   app.querySelectorAll('.chip').forEach(b => b.onclick = () => location.hash = 'flat=' + encodeURIComponent(b.dataset.f));
-}
-
-/* ---------- Share report as PDF (libraries load on demand) ---------- */
-const SHARE_LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
-  'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js', 'rr-fonts.js?v=1', 'share-pdf.js?v=1'];
-const loadJs = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src.split('/').pop())); document.head.appendChild(s); });
-let shareLib = null;
-const loadShareLib = () => shareLib || (shareLib = (async () => { for (const u of SHARE_LIBS) await loadJs(u); })().catch(e => { shareLib = null; throw e; }));
-function reportData(flat, chosen) {
-  return chosen.map(y => {
-    const f = state.years[y].flats[flat];
-    const rows = f.months.filter(x => x.billed || x.rec || x.tank || x.comment);
-    return { year: y, name: f.name, tB: rows.reduce((s, x) => s + x.billed, 0), tR: rows.reduce((s, x) => s + x.rec + x.tank, 0),
-      rows: rows.map(x => ({ m: MONFULL[x.m].slice(0, 3), old: x.old, billed: x.billed, paid: x.rec + x.tank, bal: x.bal, note: (x.tank ? 'Incl. special tank levy. ' : '') + x.comment })) };
-  });
 }
 
 /* ---------- Flat report: pick years with checkboxes, then print ---------- */
