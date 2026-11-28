@@ -35,6 +35,21 @@ function home() {
   app.querySelectorAll('.chip').forEach(b => b.onclick = () => location.hash = 'flat=' + encodeURIComponent(b.dataset.f));
 }
 
+/* ---------- Share report as PDF (libraries load on demand) ---------- */
+const SHARE_LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js', 'rr-fonts.js?v=1', 'share-pdf.js?v=1'];
+const loadJs = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src.split('/').pop())); document.head.appendChild(s); });
+let shareLib = null;
+const loadShareLib = () => shareLib || (shareLib = (async () => { for (const u of SHARE_LIBS) await loadJs(u); })().catch(e => { shareLib = null; throw e; }));
+function reportData(flat, chosen) {
+  return chosen.map(y => {
+    const f = state.years[y].flats[flat];
+    const rows = f.months.filter(x => x.billed || x.rec || x.tank || x.comment);
+    return { year: y, name: f.name, tB: rows.reduce((s, x) => s + x.billed, 0), tR: rows.reduce((s, x) => s + x.rec + x.tank, 0),
+      rows: rows.map(x => ({ m: MONFULL[x.m].slice(0, 3), old: x.old, billed: x.billed, paid: x.rec + x.tank, bal: x.bal, note: (x.tank ? 'Incl. special tank levy. ' : '') + x.comment })) };
+  });
+}
+
 /* ---------- Flat report: pick years with checkboxes, then print ---------- */
 function report(flat) {
   const ys = Object.keys(state.years).map(Number).filter(y => state.years[y].flats[flat]).sort();
@@ -66,13 +81,26 @@ function report(flat) {
     <div class="card noprint"><b>Select years to view or print</b>
       <div class="tabs" role="group" aria-label="Years">${ys.map(y => `<label class="yb"><input type="checkbox" data-y="${y}" ${sel.has(y) ? 'checked' : ''}> ${y}</label>`).join('')}
         <button class="btn" id="all">${chosen.length === ys.length ? 'Clear all' : 'Select all'}</button>
-        <button class="btn main" id="prt" ${chosen.length ? '' : 'disabled'}>Print / Save PDF</button></div></div>
+        <button class="btn main" id="prt" ${chosen.length ? '' : 'disabled'}>Print / Save PDF</button>
+        <button class="btn" id="shr" ${chosen.length ? '' : 'disabled'}>Share on WhatsApp</button></div></div>
     ${sections || '<div class="card mute">Select at least one year.</div>'}
     ${chosen.length > 1 ? `<div class="card"><b>Selected years: billed ${inr(gB)} · paid ${inr(gP)}</b></div>` : ''}
     <p class="mute">Cr = credit (paid in advance). ⚠ means the opening balance does not match the previous month's closing balance; ask the committee to check.</p>`;
   app.querySelectorAll('.yb input').forEach(cb => cb.onchange = () => { cb.checked ? sel.add(+cb.dataset.y) : sel.delete(+cb.dataset.y); report(flat); });
   $('all').onclick = () => { chosen.length === ys.length ? sel.clear() : ys.forEach(y => sel.add(y)); report(flat); };
   $('prt').onclick = () => window.print();
+  $('shr').onclick = async () => {
+    const b = $('shr');
+    try {
+      if (!window.rrSharePdf) { b.disabled = true; b.textContent = 'Preparing…'; await loadShareLib(); b.disabled = false; b.textContent = 'Tap again to share'; return; }
+      await window.rrSharePdf({ flat, name: top.name, due, years: reportData(flat, chosen) });
+      b.textContent = 'Share on WhatsApp';
+    } catch (e) {
+      b.disabled = false; b.textContent = 'Share on WhatsApp';
+      if (!e || e.name !== 'AbortError') alert('Could not share the PDF: ' + ((e && e.message) || e));
+    }
+  };
+  loadShareLib().catch(() => {});
 }
 
 /* ---------- Committee tool: #admin generates a PIN hash row for the "Access" tab ---------- */
