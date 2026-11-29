@@ -172,7 +172,7 @@ function gate(flat, ok) {
 /* ---------- Shared: statement PDF helpers (libraries load on demand) ---------- */
 const SHARE_LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js', 'rr-fonts.js?v=1',
-  'rr-hindi-fonts.js?v=1', 'share-pdf.js?v=8'];
+  'rr-hindi-fonts.js?v=1', 'share-pdf.js?v=9'];
 const loadJs = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src.split('/').pop())); document.head.appendChild(s); });
 let shareLib = null;
 const loadShareLib = () => shareLib || (shareLib = (async () => { for (const u of SHARE_LIBS) await loadJs(u); })().catch(e => { shareLib = null; throw e; }));
