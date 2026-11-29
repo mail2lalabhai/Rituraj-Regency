@@ -7,7 +7,7 @@
 <title>Rituraj Regency – Manager</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="style.css?v=2">
 <style>
 .f{margin:10px 0}.f label{display:block}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
@@ -16,10 +16,10 @@ a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
 </head>
 <body>
 <div class="wrap">
-<header><h1>Rituraj Regency · Manager</h1><span class="mute" id="stamp"></span></header>
+<header><div class="site-brand"><img class="site-brand-logo" src="RR_logo.png" alt="Rituraj Regency logo"><h1>Rituraj Regency · Manager</h1></div><span class="mute" id="stamp"></span></header>
 <main id="app"><div class="card">Loading…</div></main>
 </div>
-<script src="common.js?v=2"></script>
+<script src="common.js?v=3"></script>
 <script>
 /* ===== MANAGER CONFIG – paste your two values ===== */
 const OAUTH_CLIENT_ID   = '767215235271-4urt2ac6ogl7b5i74ehalce7a4helk3n.apps.googleusercontent.com';
@@ -151,7 +151,7 @@ async function save() {
     if (Math.abs(curRec - seen) > 0.5) { await loadData(); info(); return fail('Someone else changed this cell (now ' + inr(curRec) + '). The page has been refreshed; please check and save again.'); }
     if (amt < curRec - 0.5 && !confirm('The new total (' + inr(amt) + ') is LOWER than the current ' + inr(curRec) + '. Save anyway?')) return fail('Not saved.');
     const now = istNow(), paidTxt = dateV ? isoToTxt(dateV) : dTxt(now);
-    const entry = `Was ${inr(curRec)} → ${inr(amt)} (${mode}, paid ${paidTxt}) · ${stampTxt(now)}${auth.given ? ' · by ' + auth.given : ''}${note ? ' · ' + note : ''}`;
+    const entry = `${mode}, paid ${paidTxt}${auth.given ? ' · by ' + auth.given : ''}${note ? ' · ' + note : ''}`;
     msg.textContent = 'Saving…';
     await tapi(S + SHEET_ID + '/values:batchUpdate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ valueInputOption: 'RAW', data: [{ range: recA, values: [[amt]] }, { range: comA, values: [[curCom ? curCom + ' | ' + entry : entry]] }] }) });
@@ -182,7 +182,29 @@ function rcptUI() {
   if (r.paid <= 0) { box.innerHTML = '<div class="card mute">Correction recorded (the total went down or stayed the same), so no receipt is offered.</div>'; return; }
   const cs = contactsFor(r.flat), text = receiptMsg(r);
   box.innerHTML = `<div class="card"><b>Receipt ${esc(r.receipt)}</b> <span class="mute">Flat ${esc(r.flat)} · ${inr(r.paid)} · ${MONFULL[r.month]} ${r.year}</span>
-    <div style="margin-top:8px">${cs.length ? cs.map(c => `<a class="btn main" target="_blank" rel="noopener" href="${wa(c.num, text)}">${btnLabel('WhatsApp receipt to', c)}</a>`).join('') : `<span class="mute">${contacts ? 'No mobile number found for this flat in RR Contacts.' : 'RR Contacts is not connected' + (state.contactsErr ? ' (' + esc(state.contactsErr) + ')' : '') + '.'}</span> <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Open WhatsApp without a number</a>`}</div></div>`;
+    <div style="margin-top:8px"><button class="btn main" id="rcptPdf">Share PDF receipt</button>
+      ${cs.length ? cs.map(c => `<a class="btn" target="_blank" rel="noopener" href="${wa(c.num, text)}">${btnLabel('WhatsApp text receipt to', c)}</a>`).join('') : `<span class="mute">${contacts ? 'No mobile number found for this flat in RR Contacts.' : 'RR Contacts is not connected' + (state.contactsErr ? ' (' + esc(state.contactsErr) + ')' : '') + '.'}</span> <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Open WhatsApp text receipt without a number</a>`}
+    </div><p id="rcptPdfMsg" class="mute" aria-live="polite"></p></div>`;
+  $('rcptPdf').onclick = shareReceiptPdf;
+}
+async function shareReceiptPdf() {
+  const btn = $('rcptPdf'), msg = $('rcptPdfMsg'), label = 'Share PDF receipt';
+  btn.disabled = true; msg.className = 'mute'; msg.textContent = '';
+  try {
+    if (!window.rrShareReceiptPdf) {
+      btn.textContent = 'Preparing PDF…';
+      await loadShareLib();
+      msg.textContent = 'PDF ready. Tap “Share PDF receipt” again to choose WhatsApp or another app.';
+      return;
+    }
+    await window.rrShareReceiptPdf(lastSaved);
+    msg.textContent = 'Share sheet opened. Choose WhatsApp and a recipient to send the PDF.';
+  } catch (e) {
+    msg.className = e && e.name === 'AbortError' ? 'mute' : 'err';
+    msg.textContent = e && e.name === 'AbortError' ? 'Sharing cancelled.' : 'Could not share the PDF receipt: ' + ((e && e.message) || e);
+  } finally {
+    btn.disabled = false; btn.textContent = label;
+  }
 }
 
 /* ---------- Statement (PDF link via Drive, or PDF file via share sheet) ---------- */
