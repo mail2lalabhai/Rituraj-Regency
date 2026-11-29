@@ -6,6 +6,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'Atkinson Hype
 header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
 .site-brand{display:flex;align-items:center;gap:10px;min-width:0}
 .site-brand-logo{display:block;width:48px;height:48px;flex:none;object-fit:cover;border-radius:50%;background:#080808}
+.site-footer{display:flex;justify-content:center;gap:16px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px;margin-top:18px}
+.site-footer a{font-size:.875rem}
 h1{font-size:1.25rem;margin:0;color:var(--brand)}
 h2{font-size:1.05rem;margin:0 0 8px;color:var(--brand)}
 a,button{color:var(--brand)}
