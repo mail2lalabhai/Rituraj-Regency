@@ -46,7 +46,7 @@ const wa = (num, text) => 'https://wa.me/' + num + '?text=' + encodeURIComponent
 
 /* ---------- Google sign-in ---------- */
 const auth = { token: null, exp: 0, email: '', name: '', given: '' };
-let tokenClient = null, waiter = null, contacts = null, lastSaved = null, seen = 0;
+let tokenClient = null, waiter = null, contacts = null, lastSaved = null, seen = 0, paymentRows = [], paymentRowsReady = false;
 function gsiReady() { tokenClient = google.accounts.oauth2.initTokenClient({ client_id: OAUTH_CLIENT_ID, scope: SCOPES, callback: onToken }); }
 async function onToken(r) {
   if (r.error) { waiter && waiter.no(new Error(r.error)); return; }
@@ -78,6 +78,13 @@ async function loadData() {
   state.years = {};
   d.valueRanges.forEach((vr, i) => { const y = parseYear(yrs[i], vr.values || []); if (y) state.years[y.year] = y; });
 }
+async function loadPaymentRows() {
+  paymentRowsReady = false;
+  const d = await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + PAYMENTS_TAB + "'!A:M") + '?valueRenderOption=UNFORMATTED_VALUE');
+  paymentRows = d.values || [];
+  paymentRowsReady = true;
+  return paymentRows;
+}
 async function loadContacts() {
   contacts = null;
   if (/^PASTE/.test(CONTACTS_SHEET_ID)) return;
@@ -94,14 +101,14 @@ function signInScreen(msg) {
     <p class="mute">Sign in with the Google account that has been given edit access to the maintenance sheet. Only those accounts can save entries.</p>
     <button class="btn main" id="si">Sign in with Google</button><p id="siMsg" class="err">${esc(msg || '')}</p></div>`;
   $('si').onclick = async () => {
-    try { $('si').disabled = true; await signIn(); $('siMsg').textContent = 'Loading data…'; await loadData(); try { await loadContacts(); } catch (e) { contacts = null; state.contactsErr = e.message; } showManagerPage(); loadShareLib().catch(() => {}); }
+    try { $('si').disabled = true; await signIn(); $('siMsg').textContent = 'Loading data…'; await loadData(); await loadPaymentRows(); try { await loadContacts(); } catch (e) { contacts = null; state.contactsErr = e.message; } showManagerPage(); loadShareLib().catch(() => {}); }
     catch (e) { signInScreen('Sign-in or loading failed: ' + e.message); }
   };
 }
 function signOutManager() {
   if (auth.token && window.google) google.accounts.oauth2.revoke(auth.token, () => {});
   auth.token = null; auth.exp = 0; auth.email = ''; auth.name = ''; auth.given = '';
-  contacts = null; lastSaved = null; location.hash = ''; signInScreen();
+  contacts = null; lastSaved = null; paymentRows = []; paymentRowsReady = false; location.hash = ''; signInScreen();
 }
 function showManagerPage() {
   if (location.hash === '#receipts') pastReceiptsUI();
@@ -233,6 +240,23 @@ async function pastReceiptsUI() {
   }
 }
 window.addEventListener('hashchange', () => { if (auth.token) showManagerPage(); });
+function findRecordedPayment(flat, year, month, rows = paymentRows) {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i] || [];
+    const rowFlat = String(row[4] ?? '').trim();
+    const rowYear = Number(row[5]);
+    const rowMonth = MONFULL.findIndex(name => name.toLowerCase() === String(row[6] ?? '').trim().toLowerCase());
+    const previous = row[7] === '' || row[7] == null ? 0 : Number(row[7]);
+    const total = row[8] === '' || row[8] == null ? NaN : Number(row[8]);
+    if (rowFlat.toLowerCase() !== flat.trim().toLowerCase() || rowYear !== year || rowMonth !== month ||
+        !Number.isFinite(previous) || !Number.isFinite(total) || total <= previous) continue;
+    return { manager: String(row[3] ?? '').trim() || String(row[2] ?? '').trim() || 'another manager' };
+  }
+  return null;
+}
+function paymentConflictText(manager, year, month) {
+  return `Payment for ${MONFULL[month]} ${year} is already added by ${manager}.`;
+}
 function target() {
   const flat = $('mFlat').value, year = +$('mYear').value, month = +$('mMonth').value;
   const f = state.years[year] && state.years[year].flats[flat];
@@ -241,10 +265,12 @@ function target() {
 }
 function info() {
   const { flat, year, f, m } = target();
-  if (!m) { $('mInfo').innerHTML = '<span class="err">This flat/month is not in the sheet.</span>'; seen = 0; return; }
+  if (!m) { $('mInfo').innerHTML = '<span class="err">This flat/month is not in the sheet.</span>'; $('mSave').disabled = false; seen = 0; return; }
   seen = m.rec;
   const latest = state.years[latestYear()].flats[flat];
-  $('mInfo').innerHTML = `${f.name ? esc(f.name) + ' · ' : ''}Billed this month ${inr(m.billed)} · Received now <b>${inr(m.rec)}</b> · Pending now <b>${inr(latest ? latest.due : f.due)}</b>${m.rc === undefined || m.cc === undefined ? ' <span class="err">(no Received/Comments column for this month)</span>' : ''}`;
+  const recorded = paymentRowsReady ? findRecordedPayment(flat, year, month) : null;
+  $('mSave').disabled = !paymentRowsReady || Boolean(recorded);
+  $('mInfo').innerHTML = `${f.name ? esc(f.name) + ' · ' : ''}Billed this month ${inr(m.billed)} · Received now <b>${inr(m.rec)}</b> · Pending now <b>${inr(latest ? latest.due : f.due)}</b>${m.rc === undefined || m.cc === undefined ? ' <span class="err">(no Received/Comments column for this month)</span>' : ''}${recorded ? '<br><span class="err">' + esc(paymentConflictText(recorded.manager, year, month)) + '</span>' : !paymentRowsReady ? '<br><span class="err">Payment history could not be checked. Reload the page before saving.</span>' : ''}`;
 }
 
 /* ---------- Save payment ---------- */
@@ -252,16 +278,24 @@ async function save() {
   const msg = $('mMsg'), btn = $('mSave');
   const { flat, year, month, f, m } = target();
   const amt = Number($('mAmt').value), mode = $('mMode').value, dateV = $('mDate').value, note = $('mNote').value.trim();
-  const fail = t => { msg.className = 'err'; msg.textContent = t; btn.disabled = false; };
+  const fail = t => { msg.className = 'err'; msg.textContent = t; btn.disabled = !paymentRowsReady || Boolean(findRecordedPayment(flat, year, month)); };
   if ($('mAmt').value === '' || !isFinite(amt) || amt < 0) return fail('Enter the new total received (0 or more).');
   if (!m || m.rc === undefined || m.cc === undefined) return fail('This flat/month has no Received/Comments column in the sheet.');
   if (year < WRITE_FROM_YEAR) return fail('Only ' + WRITE_FROM_YEAR + ' and later can be edited here.');
   btn.disabled = true; msg.className = 'mute'; msg.textContent = 'Checking the sheet…';
   try {
+    const currentPaymentRows = await loadPaymentRows();
+    const recorded = findRecordedPayment(flat, year, month, currentPaymentRows);
+    if (recorded) {
+      info();
+      msg.className = 'err'; msg.textContent = paymentConflictText(recorded.manager, year, month);
+      btn.disabled = true;
+      return;
+    }
     const recA = `'${year}'!${colName(m.rc)}${f.row + 1}`, comA = `'${year}'!${colName(m.cc)}${f.row + 1}`;
     const cur = await tapi(S + SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&ranges=' + encodeURIComponent(recA) + '&ranges=' + encodeURIComponent(comA));
     const curRec = num(cellVal(cur.valueRanges[0])), curCom = String(cellVal(cur.valueRanges[1])).trim();
-    if (Math.abs(curRec - seen) > 0.5) { await loadData(); info(); return fail('Someone else changed this cell (now ' + inr(curRec) + '). The page has been refreshed; please check and save again.'); }
+    if (Math.abs(curRec - seen) > 0.5) { await loadData(); await loadPaymentRows(); info(); return fail('Someone else changed this cell (now ' + inr(curRec) + '). The page has been refreshed; please check and save again.'); }
     if (amt < curRec - 0.5 && !confirm('The new total (' + inr(amt) + ') is LOWER than the current ' + inr(curRec) + '. Save anyway?')) return fail('Not saved.');
     const now = istNow(), paidTxt = dateV ? isoToTxt(dateV) : dTxt(now);
     const entry = `${mode}, paid ${paidTxt}${auth.given ? ' · by ' + auth.given : ''}${note ? ' · ' + note : ''}`;
@@ -269,16 +303,19 @@ async function save() {
     await tapi(S + SHEET_ID + '/values:batchUpdate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ valueInputOption: 'RAW', data: [{ range: recA, values: [[amt]] }, { range: comA, values: [[curCom ? curCom + ' | ' + entry : entry]] }] }) });
     const receipt = 'RR-' + now.getUTCFullYear() + p2(now.getUTCMonth() + 1) + p2(now.getUTCDate()) + '-' + p2(now.getUTCHours()) + p2(now.getUTCMinutes()) + '-' + flat;
-    let auditOk = true;
+    let auditError = '';
     try {
       await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + PAYMENTS_TAB + "'!A:M") + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ values: [[receipt, stampTxt(now), auth.email, auth.name, flat, year, MONFULL[month], curRec, amt, mode, paidTxt, note, recA]] }) });
-    } catch (e) { auditOk = false; }
+    } catch (e) { auditError = e.message; }
+    if (!auditError) {
+      try { await loadPaymentRows(); } catch (e) { auditError = e.message; }
+    }
     await loadData(); info();
     const latest = state.years[latestYear()].flats[flat];
     lastSaved = { flat, year, month, prev: curRec, total: amt, paid: amt - curRec, mode, dateTxt: paidTxt, receipt, due: latest ? latest.due : 0 };
-    $('mAmt').value = ''; $('mNote').value = ''; btn.disabled = false;
-    msg.className = 'ok-msg'; msg.textContent = 'Saved. ' + (auditOk ? '' : '⚠ The audit row could not be added to the "' + PAYMENTS_TAB + '" tab – please check that the tab exists.');
+    $('mAmt').value = ''; $('mNote').value = '';
+    msg.className = 'ok-msg'; msg.textContent = 'Saved. ' + (auditError ? '⚠ Could not confirm the audit row in the "' + PAYMENTS_TAB + '" tab: ' + auditError : '');
     rcptUI();
   } catch (e) { fail('Could not save: ' + e.message + (/403/.test(e.message) ? ' (this account may not be allowed to edit that cell)' : '')); }
 }
