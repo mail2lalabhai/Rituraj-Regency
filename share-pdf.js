@@ -3,6 +3,26 @@ const addRrFonts = doc => {
   doc.addFileToVFS('rr-reg.ttf', window.RR_FONT_REG); doc.addFont('rr-reg.ttf', 'RR', 'normal');
   doc.addFileToVFS('rr-bold.ttf', window.RR_FONT_BOLD); doc.addFont('rr-bold.ttf', 'RR', 'bold');
 };
+const RR_ADDRESS = 'Plot 48, Sampat Hills, Bicholi Mardana, Indore - 452016';
+let rrPdfLogoData = null;
+function rrPdfLogo() {
+  if (rrPdfLogoData) return rrPdfLogoData;
+  const image = document.querySelector('.site-brand-logo');
+  if (!image || !image.complete || !image.naturalWidth) throw new Error('RR logo is not loaded. Reload the page and try again.');
+  const canvas = document.createElement('canvas'), size = 256;
+  canvas.width = size; canvas.height = size;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Could not prepare the RR logo for the PDF.');
+  context.drawImage(image, 0, 0, size, size);
+  rrPdfLogoData = canvas.toDataURL('image/png');
+  return rrPdfLogoData;
+}
+function addBrandHeader(doc, x, y, title) {
+  doc.addImage(rrPdfLogo(), 'PNG', x, y, 50, 50);
+  doc.setFont('RR', 'bold'); doc.setFontSize(14); doc.text('Rituraj Regency', x + 62, y + 14);
+  doc.setFont('RR', 'normal'); doc.setFontSize(8); doc.text(RR_ADDRESS, x + 62, y + 29);
+  doc.setFont('RR', 'bold'); doc.setFontSize(12); doc.text(title, x + 62, y + 47);
+}
 
 window.rrBuildPdf = function (d) {
   const { jsPDF } = window.jspdf;
@@ -13,9 +33,9 @@ window.rrBuildPdf = function (d) {
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 40;
   const years = d.years.map(y => y.year);
   const pending = d.due > 0 ? fmt(d.due) : d.due < 0 ? fmt(d.due) + ' advance' : 'Nil';
-  let y = M + 10;
-  doc.setFont('RR', 'bold'); doc.setFontSize(16); doc.text('Rituraj Regency – Maintenance Statement', M, y);
-  y += 22; doc.setFontSize(11); doc.text('Flat ' + d.flat + (d.name ? ' · ' + d.name : ''), M, y);
+  addBrandHeader(doc, M, 26, 'Maintenance Statement');
+  let y = M + 66;
+  doc.setFont('RR', 'bold'); doc.setFontSize(11); doc.text('Flat ' + d.flat + (d.name ? ' · ' + d.name : ''), M, y);
   y += 16; doc.setFont('RR', 'normal'); doc.setFontSize(9);
   doc.text('Years: ' + years.join(', ') + '   ·   Printed ' + new Date().toLocaleDateString('en-IN'), M, y);
   y += 24; doc.setFont('RR', 'bold'); doc.setFontSize(13); doc.text('Pending now: ' + pending, M, y);
@@ -68,12 +88,10 @@ window.rrBuildReceiptPdf = function (r) {
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   addRrFonts(doc);
   const M = 48, W = doc.internal.pageSize.getWidth();
-  let y = 62;
-  doc.setFont('RR', 'bold'); doc.setFontSize(18);
-  doc.text('Rituraj Regency', M, y);
-  y += 22; doc.setFontSize(13); doc.text('Payment Receipt | भुगतान रसीद', M, y);
-  y += 14; doc.setDrawColor(15, 76, 74); doc.setLineWidth(1); doc.line(M, y, W - M, y);
-  y += 24;
+  addBrandHeader(doc, M, 24, 'Payment Receipt | भुगतान रसीद');
+  let y = 91;
+  doc.setDrawColor(15, 76, 74); doc.setLineWidth(1); doc.line(M, y, W - M, y);
+  y += 20;
   const section = (title, rows) => {
     doc.setFont('RR', 'bold'); doc.setFontSize(12); doc.text(title, M, y); y += 20;
     rows.forEach(([label, value]) => {
