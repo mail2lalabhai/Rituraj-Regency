@@ -2,6 +2,8 @@
 const addRrFonts = doc => {
   doc.addFileToVFS('rr-reg.ttf', window.RR_FONT_REG); doc.addFont('rr-reg.ttf', 'RR', 'normal');
   doc.addFileToVFS('rr-bold.ttf', window.RR_FONT_BOLD); doc.addFont('rr-bold.ttf', 'RR', 'bold');
+  doc.addFileToVFS('rr-hindi-reg.ttf', window.RR_HINDI_FONT_REG); doc.addFont('rr-hindi-reg.ttf', 'RRHindi', 'normal');
+  doc.addFileToVFS('rr-hindi-bold.ttf', window.RR_HINDI_FONT_BOLD); doc.addFont('rr-hindi-bold.ttf', 'RRHindi', 'bold');
 };
 const RR_ADDRESS = 'Plot 48, Sampat Hills, Bicholi Mardana, Indore - 452016';
 let rrPdfLogoData = null;
@@ -80,30 +82,36 @@ window.rrBuildReceiptPdf = function (r) {
   const fmt = n => '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN');
   const dueEn = r.due > 0 ? fmt(r.due) : r.due < 0 ? fmt(r.due) + ' advance' : 'Nil';
   const dueHi = r.due > 0 ? fmt(r.due) : r.due < 0 ? fmt(r.due) + ' अग्रिम' : 'शून्य';
-  const modes = { Cash: ['Cash', 'नकद'], UPI: ['UPI', 'UPI'], Cheque: ['Cheque', 'चेक'], Other: ['Other', 'अन्य'] };
+  const modes = { Cash: ['Cash', 'नकद'], UPI: ['UPI', 'यूपीआई'], Cheque: ['Cheque', 'चेक'], Other: ['Other', 'अन्य'] };
   const mode = modes[r.mode] || modes.Other;
   const enMonths = ['January','February','March','April','May','June','July','August','September','October','November','December'];
   const hiMonths = ['जनवरी','फ़रवरी','मार्च','अप्रैल','मई','जून','जुलाई','अगस्त','सितंबर','अक्टूबर','नवंबर','दिसंबर'];
   const monthEn = enMonths[r.month], monthHi = hiMonths[r.month];
+  const dateParts = String(r.dateTxt).match(/^(\d{2})-([A-Za-z]{3})-(\d{2})$/);
+  const dateMonth = dateParts && enMonths.findIndex(m => m.slice(0, 3).toLowerCase() === dateParts[2].toLowerCase());
+  if (!dateParts || dateMonth < 0) throw new Error('Unsupported payment date format for Hindi receipt.');
+  const dateTxtHi = dateParts[1] + '-' + hiMonths[dateMonth] + '-' + dateParts[3];
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   addRrFonts(doc);
   const M = 48, W = doc.internal.pageSize.getWidth();
   const tableWidth = W - M * 2, labelWidth = tableWidth * 0.3, languageWidth = (tableWidth - labelWidth) / 2;
-  addBrandHeader(doc, M, 24, 'Payment Receipt | भुगतान रसीद');
-  let y = 91;
+  addBrandHeader(doc, M, 24, 'Payment Receipt');
+  doc.setFont('RRHindi', 'bold'); doc.setFontSize(9); doc.text('भुगतान रसीद', M + 62, 83);
+  let y = 100;
   doc.setDrawColor(15, 76, 74); doc.setLineWidth(1); doc.line(M, y, W - M, y);
   y += 20;
   const body = [
     [{ content: 'Flat No.', styles: { fontStyle: 'bold' } }, { content: String(r.flat), colSpan: 2, styles: { halign: 'center', fontStyle: 'bold' } }],
     [{ content: 'Receipt No.', styles: { fontStyle: 'bold' } }, { content: String(r.receipt), colSpan: 2, styles: { halign: 'center', fontStyle: 'bold' } }],
-    ['Month / माह', monthEn + ' ' + r.year, monthHi + ' ' + r.year],
-    ['Amount received / प्राप्त राशि', fmt(r.paid) + ' via ' + mode[0] + ' on ' + r.dateTxt, r.dateTxt + ' को ' + mode[1] + ' से ' + fmt(r.paid)],
-    ...(r.prev > 0 ? [['Total received / इस माह कुल प्राप्त राशि', fmt(r.total), fmt(r.total)]] : []),
-    ['Pending balance / बकाया राशि', dueEn, dueHi]
+    ['Month', monthEn + ' ' + r.year, { content: 'माह: ' + monthHi + ' ' + r.year, styles: { font: 'RRHindi' } }],
+    ['Amount received', fmt(r.paid) + ' via ' + mode[0] + ' on ' + r.dateTxt,
+      { content: 'प्राप्त राशि: ' + dateTxtHi + ' को ' + mode[1] + ' से ' + fmt(r.paid), styles: { font: 'RRHindi' } }],
+    ...(r.prev > 0 ? [['Total received', fmt(r.total), { content: 'इस माह कुल प्राप्त राशि: ' + fmt(r.total), styles: { font: 'RRHindi' } }]] : []),
+    ['Pending balance', dueEn, { content: 'बकाया राशि: ' + dueHi, styles: { font: 'RRHindi' } }]
   ];
   doc.autoTable({
     startY: y, margin: { left: M, right: M, bottom: 40 },
-    head: [['Particular / विवरण', 'English', 'हिन्दी']],
+    head: [['Particular', 'English', { content: 'हिन्दी', styles: { font: 'RRHindi' } }]],
     body,
     styles: { font: 'RR', fontSize: 10, cellPadding: 8, overflow: 'linebreak', valign: 'middle' },
     headStyles: { fillColor: [15, 76, 74], textColor: 255, fontStyle: 'bold' },
@@ -111,7 +119,10 @@ window.rrBuildReceiptPdf = function (r) {
   });
   y = doc.lastAutoTable.finalY + 24;
   doc.setFont('RR', 'normal'); doc.setFontSize(10);
-  doc.text('Thank you | धन्यवाद', M, y);
+  const thanksEn = 'Thank you |';
+  doc.text(thanksEn, M, y);
+  doc.setFont('RRHindi', 'normal');
+  doc.text('धन्यवाद', M + doc.getTextWidth(thanksEn) + 4, y);
   const safeReceipt = String(r.receipt).replace(/[^\w-]/g, '-');
   const fname = 'Receipt-' + String(r.flat).replace(/[^\w-]/g, '-') + '-' + safeReceipt + '.pdf';
   const file = new File([doc.output('blob')], fname, { type: 'application/pdf' });
