@@ -264,7 +264,7 @@ function target() {
   return { flat, year, month, f, m };
 }
 function info() {
-  const { flat, year, f, m } = target();
+  const { flat, year, month, f, m } = target();
   if (!m) { $('mInfo').innerHTML = '<span class="err">This flat/month is not in the sheet.</span>'; $('mSave').disabled = false; seen = 0; return; }
   seen = m.rec;
   const latest = state.years[latestYear()].flats[flat];
