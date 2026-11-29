@@ -2,11 +2,83 @@
 const addRrFonts = doc => {
   doc.addFileToVFS('rr-reg.ttf', window.RR_FONT_REG); doc.addFont('rr-reg.ttf', 'RR', 'normal');
   doc.addFileToVFS('rr-bold.ttf', window.RR_FONT_BOLD); doc.addFont('rr-bold.ttf', 'RR', 'bold');
-  doc.addFileToVFS('rr-hindi-reg.ttf', window.RR_HINDI_FONT_REG); doc.addFont('rr-hindi-reg.ttf', 'RRHindi', 'normal');
-  doc.addFileToVFS('rr-hindi-bold.ttf', window.RR_HINDI_FONT_BOLD); doc.addFont('rr-hindi-bold.ttf', 'RRHindi', 'bold');
 };
 const RR_ADDRESS = 'Plot 48, Sampat Hills, Bicholi Mardana, Indore - 452016';
 let rrPdfLogoData = null;
+let rrHindiCanvasFontPromise = null;
+const RR_HINDI_CSS_PX_PER_PT = 4 / 3;
+const RR_HINDI_RENDER_SCALE = 3;
+
+function loadRrHindiCanvasFonts() {
+  if (!rrHindiCanvasFontPromise) {
+    rrHindiCanvasFontPromise = Promise.all([
+      [window.RR_HINDI_FONT_REG, 'normal'],
+      [window.RR_HINDI_FONT_BOLD, 'bold']
+    ].map(async ([encoded, weight]) => {
+      const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+      const face = new FontFace('RRHindiCanvas', bytes, { weight });
+      document.fonts.add(await face.load());
+    })).catch(error => {
+      rrHindiCanvasFontPromise = null;
+      throw new Error('Could not load Hindi fonts for the receipt PDF: ' + error.message);
+    });
+  }
+  return rrHindiCanvasFontPromise;
+}
+
+function rrHindiImage(text, fontSizePt, bold, maxWidthPt, color) {
+  const measureContext = document.createElement('canvas').getContext('2d');
+  if (!measureContext) throw new Error('Could not prepare Hindi text for the receipt PDF.');
+  const font = (bold ? 'bold ' : '') + fontSizePt + 'pt RRHindiCanvas';
+  measureContext.font = font;
+  const maxWidthPx = maxWidthPt == null ? Infinity : maxWidthPt * RR_HINDI_CSS_PX_PER_PT;
+  const lines = [];
+  let line = '';
+  String(text).split(/\s+/).forEach(word => {
+    const candidate = line ? line + ' ' + word : word;
+    if (line && measureContext.measureText(candidate).width > maxWidthPx) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = candidate;
+    }
+  });
+  if (line) lines.push(line);
+  if (!lines.length) lines.push('');
+
+  const metrics = lines.map(value => measureContext.measureText(value));
+  const fontSizePx = fontSizePt * RR_HINDI_CSS_PX_PER_PT;
+  const ascent = Math.max(...metrics.map(m => Number.isFinite(m.actualBoundingBoxAscent) ? m.actualBoundingBoxAscent : fontSizePx * 0.8));
+  const descent = Math.max(...metrics.map(m => Number.isFinite(m.actualBoundingBoxDescent) ? m.actualBoundingBoxDescent : fontSizePx * 0.3));
+  const lineHeightPx = fontSizePx * 1.3, paddingPx = 2;
+  const widthPx = Math.max(...metrics.map(m => m.width), 1) + paddingPx * 2;
+  const heightPx = paddingPx * 2 + ascent + descent + lineHeightPx * (lines.length - 1);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(widthPx * RR_HINDI_RENDER_SCALE);
+  canvas.height = Math.ceil(heightPx * RR_HINDI_RENDER_SCALE);
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Could not render Hindi text for the receipt PDF.');
+  context.scale(RR_HINDI_RENDER_SCALE, RR_HINDI_RENDER_SCALE);
+  context.font = font;
+  context.textBaseline = 'alphabetic';
+  context.fillStyle = color || '#202020';
+  lines.forEach((value, index) => context.fillText(value, paddingPx, paddingPx + ascent + lineHeightPx * index));
+  return {
+    data: canvas.toDataURL('image/png'),
+    widthPt: canvas.width / RR_HINDI_RENDER_SCALE * 0.75,
+    heightPt: canvas.height / RR_HINDI_RENDER_SCALE * 0.75,
+    baselinePt: (paddingPx + ascent) * 0.75
+  };
+}
+
+function rrHindiCell(text, maxWidthPt, bold, color) {
+  return {
+    content: text,
+    styles: { font: 'RR', fontSize: 10 },
+    rrHindiCanvas: rrHindiImage(text, 10, !!bold, maxWidthPt, color)
+  };
+}
+
 function rrPdfLogo() {
   if (rrPdfLogoData) return rrPdfLogoData;
   const image = document.querySelector('.site-brand-logo');
@@ -77,7 +149,8 @@ window.rrBuildPdf = function (d) {
   return { doc, file, fname, text, pending };
 };
 
-window.rrBuildReceiptPdf = function (r) {
+window.rrBuildReceiptPdf = async function (r) {
+  await loadRrHindiCanvasFonts();
   const { jsPDF } = window.jspdf;
   const fmt = n => '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN');
   const dueEn = r.due > 0 ? fmt(r.due) : r.due < 0 ? fmt(r.due) + ' advance' : 'Nil';
@@ -96,33 +169,45 @@ window.rrBuildReceiptPdf = function (r) {
   const M = 48, W = doc.internal.pageSize.getWidth();
   const tableWidth = W - M * 2, labelWidth = tableWidth * 0.3, languageWidth = (tableWidth - labelWidth) / 2;
   addBrandHeader(doc, M, 24, 'Payment Receipt');
-  doc.setFont('RRHindi', 'bold'); doc.setFontSize(9); doc.text('भुगतान रसीद', M + 62, 83);
+  const receiptTitleHi = rrHindiImage('भुगतान रसीद', 9, true, null, '#202020');
+  doc.addImage(receiptTitleHi.data, 'PNG', M + 62, 83 - receiptTitleHi.baselinePt, receiptTitleHi.widthPt, receiptTitleHi.heightPt);
   let y = 100;
   doc.setDrawColor(15, 76, 74); doc.setLineWidth(1); doc.line(M, y, W - M, y);
   y += 20;
   const body = [
     [{ content: 'Flat No.', styles: { fontStyle: 'bold' } }, { content: String(r.flat), colSpan: 2, styles: { halign: 'center', fontStyle: 'bold' } }],
     [{ content: 'Receipt No.', styles: { fontStyle: 'bold' } }, { content: String(r.receipt), colSpan: 2, styles: { halign: 'center', fontStyle: 'bold' } }],
-    ['Month', monthEn + ' ' + r.year, { content: 'माह: ' + monthHi + ' ' + r.year, styles: { font: 'RRHindi' } }],
+    ['Month', monthEn + ' ' + r.year, rrHindiCell('माह: ' + monthHi + ' ' + r.year, languageWidth - 16)],
     ['Amount received', fmt(r.paid) + ' via ' + mode[0] + ' on ' + r.dateTxt,
-      { content: 'प्राप्त राशि: ' + dateTxtHi + ' को ' + mode[1] + ' से ' + fmt(r.paid), styles: { font: 'RRHindi' } }],
-    ...(r.prev > 0 ? [['Total received', fmt(r.total), { content: 'इस माह कुल प्राप्त राशि: ' + fmt(r.total), styles: { font: 'RRHindi' } }]] : []),
-    ['Pending balance', dueEn, { content: 'बकाया राशि: ' + dueHi, styles: { font: 'RRHindi' } }]
+      rrHindiCell('प्राप्त राशि: ' + dateTxtHi + ' को ' + mode[1] + ' से ' + fmt(r.paid), languageWidth - 16)],
+    ...(r.prev > 0 ? [['Total received', fmt(r.total), rrHindiCell('इस माह कुल प्राप्त राशि: ' + fmt(r.total), languageWidth - 16)]] : []),
+    ['Pending balance', dueEn, rrHindiCell('बकाया राशि: ' + dueHi, languageWidth - 16)]
   ];
   doc.autoTable({
     startY: y, margin: { left: M, right: M, bottom: 40 },
-    head: [['Particular', 'English', { content: 'हिन्दी', styles: { font: 'RRHindi' } }]],
+    head: [['Particular', 'English', rrHindiCell('हिन्दी', languageWidth - 16, true, '#ffffff')]],
     body,
     styles: { font: 'RR', fontSize: 10, cellPadding: 8, overflow: 'linebreak', valign: 'middle' },
     headStyles: { fillColor: [15, 76, 74], textColor: 255, fontStyle: 'bold' },
+    didParseCell(data) {
+      const image = data.cell.raw && data.cell.raw.rrHindiCanvas;
+      if (!image) return;
+      data.cell.text = [];
+      data.cell.styles.minCellHeight = image.heightPt + 16;
+    },
+    didDrawCell(data) {
+      const image = data.cell.raw && data.cell.raw.rrHindiCanvas;
+      if (!image) return;
+      doc.addImage(image.data, 'PNG', data.cell.x + 8, data.cell.y + (data.cell.height - image.heightPt) / 2, image.widthPt, image.heightPt);
+    },
     columnStyles: { 0: { cellWidth: labelWidth, fontStyle: 'bold' }, 1: { cellWidth: languageWidth }, 2: { cellWidth: languageWidth } }
   });
   y = doc.lastAutoTable.finalY + 24;
   doc.setFont('RR', 'normal'); doc.setFontSize(10);
   const thanksEn = 'Thank you |';
   doc.text(thanksEn, M, y);
-  doc.setFont('RRHindi', 'normal');
-  doc.text('धन्यवाद', M + doc.getTextWidth(thanksEn) + 4, y);
+  const thanksHi = rrHindiImage('धन्यवाद', 10, false, null, '#202020');
+  doc.addImage(thanksHi.data, 'PNG', M + doc.getTextWidth(thanksEn) + 4, y - thanksHi.baselinePt, thanksHi.widthPt, thanksHi.heightPt);
   const safeReceipt = String(r.receipt).replace(/[^\w-]/g, '-');
   const fname = 'Receipt-' + String(r.flat).replace(/[^\w-]/g, '-') + '-' + safeReceipt + '.pdf';
   const file = new File([doc.output('blob')], fname, { type: 'application/pdf' });
@@ -131,7 +216,7 @@ window.rrBuildReceiptPdf = function (r) {
 };
 
 window.rrShareReceiptPdf = async function (r) {
-  const { file, text } = window.rrBuildReceiptPdf(r);
+  const { file, text } = await window.rrBuildReceiptPdf(r);
   if (!navigator.share || !navigator.canShare || !navigator.canShare({ files: [file] })) {
     throw new Error('This browser cannot share PDF files. Try Chrome or Safari on a phone, or use the WhatsApp text receipt button.');
   }
