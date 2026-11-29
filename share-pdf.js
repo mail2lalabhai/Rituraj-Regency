@@ -183,6 +183,7 @@ window.rrBuildReceiptPdf = async function (r) {
     ['Month', monthEn + ' ' + r.year, rrHindiCell('माह: ' + monthHi + ' ' + r.year, languageWidth - 16)],
     ['Amount received', fmt(r.paid) + ' via ' + mode[0] + ' on ' + r.dateTxt,
       rrHindiCell('प्राप्त राशि: ' + dateTxtHi + ' को ' + mode[1] + ' से ' + fmt(r.paid), languageWidth - 16)],
+    ...(r.note ? [['Note', String(r.note), rrHindiCell('टिप्पणी: ' + String(r.note), languageWidth - 16)]] : []),
     ...(r.prev > 0 ? [['Total received', fmt(r.total), rrHindiCell('इस माह कुल प्राप्त राशि: ' + fmt(r.total), languageWidth - 16)]] : []),
     ...(hasDue ? [[dueLabelEn, fmt(due), rrHindiCell(dueLabelHi + ': ' + fmt(due), languageWidth - 16)]] : [])
   ];

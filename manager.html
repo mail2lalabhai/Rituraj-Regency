@@ -20,7 +20,7 @@ a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
 <main id="app"><div class="card">Loading…</div></main>
 <footer class="site-footer noprint"><a href="privacy-terms.html#privacy">Privacy Policy</a><a href="privacy-terms.html#terms">Terms of Service</a></footer>
 </div>
-<script src="common.js?v=10"></script>
+<script src="common.js?v=11"></script>
 <script>
 /* ===== MANAGER CONFIG – paste your two values ===== */
 const OAUTH_CLIENT_ID   = '767215235271-4urt2ac6ogl7b5i74ehalce7a4helk3n.apps.googleusercontent.com';
@@ -178,7 +178,7 @@ function parsePaymentRows(rows) {
     if (paid <= 0) return;
     const mode = String(row[9] ?? '').trim();
     records.push({
-      rowIndex, receipt, flat, year, month, prev, total, paid,
+      rowIndex, receipt, flat, year, month, prev, total, paid, note: String(row[11] ?? '').trim(),
       mode: Object.prototype.hasOwnProperty.call(MODES, mode) ? mode : 'Other',
       dateTxt, timestamp: stamp.text, timestampMs: stamp.ms
     });
@@ -319,7 +319,7 @@ async function save() {
     }
     await loadData(); info();
     const latest = state.years[latestYear()].flats[flat];
-    lastSaved = { flat, year, month, prev: curRec, total: amt, paid: amt - curRec, mode, dateTxt: paidTxt, receipt, due: latest ? latest.due : 0 };
+    lastSaved = { flat, year, month, prev: curRec, total: amt, paid: amt - curRec, mode, dateTxt: paidTxt, receipt, note, due: latest ? latest.due : 0 };
     $('mAmt').value = ''; $('mNote').value = '';
     msg.className = 'ok-msg'; msg.textContent = 'Saved. ' + (auditError ? '⚠ Could not confirm the audit row in the "' + PAYMENTS_TAB + '" tab: ' + auditError : '');
     rcptUI();
@@ -330,8 +330,8 @@ async function save() {
 function receiptMsg(r) {
   const mi = MODES[r.mode] || MODES.Other, advance = r.due < 0, dueLabelEn = advance ? 'Advance' : 'Pending amount';
   const dueLabelHi = advance ? 'अग्रिम' : 'बकाया राशि', dueAmount = inr(r.due), part = r.prev > 0;
-  return `Rituraj Regency – Payment Receipt\nReceipt no: ${r.receipt}\nFlat: ${r.flat}\nFor: ${MONFULL[r.month]} ${r.year}\nAmount received: ${inr(r.paid)} (${mi[0]}) on ${r.dateTxt}\n${part ? 'Total received for the month: ' + inr(r.total) + '\n' : ''}${dueLabelEn}: ${dueAmount}\nThank you.\n\n` +
-    `ऋतुराज रीजेंसी – भुगतान रसीद\nरसीद क्र.: ${r.receipt}\nफ्लैट: ${r.flat}\nमाह: ${MHI[r.month]} ${r.year}\nप्राप्त राशि: ${inr(r.paid)} (${mi[1]}) दिनांक ${r.dateTxt}\n${part ? 'माह की कुल प्राप्त राशि: ' + inr(r.total) + '\n' : ''}${dueLabelHi}: ${dueAmount}\nधन्यवाद।`;
+  return `Rituraj Regency – Payment Receipt\nReceipt no: ${r.receipt}\nFlat: ${r.flat}\nFor: ${MONFULL[r.month]} ${r.year}\nAmount received: ${inr(r.paid)} (${mi[0]}) on ${r.dateTxt}\n${r.note ? 'Note: ' + r.note + '\n' : ''}${part ? 'Total received for the month: ' + inr(r.total) + '\n' : ''}${dueLabelEn}: ${dueAmount}\nThank you.\n\n` +
+    `ऋतुराज रीजेंसी – भुगतान रसीद\nरसीद क्र.: ${r.receipt}\nफ्लैट: ${r.flat}\nमाह: ${MHI[r.month]} ${r.year}\nप्राप्त राशि: ${inr(r.paid)} (${mi[1]}) दिनांक ${r.dateTxt}\n${r.note ? 'टिप्पणी: ' + r.note + '\n' : ''}${part ? 'माह की कुल प्राप्त राशि: ' + inr(r.total) + '\n' : ''}${dueLabelHi}: ${dueAmount}\nधन्यवाद।`;
 }
 function rcptUI() {
   const r = lastSaved, box = $('rcpt'), shareBtn = $('rcptPdf'), shareMsg = $('rcptPdfMsg');
