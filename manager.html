@@ -113,11 +113,17 @@ function mainUI() {
       <div class="two"><div class="f"><label class="mute" for="mMode">Mode</label><select id="mMode">${opts(Object.keys(MODES).map(k => [k, k]), 'Cash')}</select></div>
         <div class="f"><label class="mute" for="mDate">Date paid</label><input id="mDate" type="date" value="${isoDate(now)}"></div></div>
       <div class="f"><label class="mute" for="mNote">Note (shown publicly in the flat report)</label><input id="mNote" maxlength="80"></div>
-      <button class="btn main" id="mSave">Save payment</button><p id="mMsg"></p></div>
+      <button class="btn main" id="mSave">Save payment</button> <button class="btn" id="rcptPdf" disabled aria-describedby="rcptPdfMsg">Share PDF receipt</button>
+      <p id="rcptPdfMsg" class="mute" aria-live="polite">Save a payment to enable PDF receipt sharing.</p><p id="mMsg"></p></div>
     <div id="rcpt"></div><div id="stmt"></div>`;
   $('out').onclick = () => { if (auth.token && window.google) google.accounts.oauth2.revoke(auth.token, () => {}); auth.token = null; contacts = null; lastSaved = null; signInScreen(); };
-  ['mFlat', 'mYear', 'mMonth'].forEach(id => $(id).onchange = () => { info(); if (id === 'mFlat') stmtUI(); });
+  const invalidateReceipt = () => { if (lastSaved) { lastSaved = null; rcptUI(); } };
+  ['mFlat', 'mYear', 'mMonth'].forEach(id => $(id).onchange = () => { invalidateReceipt(); info(); if (id === 'mFlat') stmtUI(); });
+  ['mAmt', 'mNote'].forEach(id => $(id).oninput = invalidateReceipt);
+  ['mMode', 'mDate'].forEach(id => $(id).onchange = invalidateReceipt);
   $('mSave').onclick = save;
+  $('rcptPdf').onclick = shareReceiptPdf;
+  rcptUI();
   info(); stmtUI();
 }
 function target() {
@@ -177,18 +183,18 @@ function receiptMsg(r) {
     `ऋतुराज रीजेंसी – भुगतान रसीद\nरसीद क्र.: ${r.receipt}\nफ्लैट: ${r.flat}\nमाह: ${MHI[r.month]} ${r.year}\nप्राप्त राशि: ${inr(r.paid)} (${mi[1]}) दिनांक ${r.dateTxt}\n${part ? 'माह की कुल प्राप्त राशि: ' + inr(r.total) + '\n' : ''}बकाया राशि: ${dHi}\nधन्यवाद।`;
 }
 function rcptUI() {
-  const r = lastSaved, box = $('rcpt');
-  if (!r) { box.innerHTML = ''; return; }
-  if (r.paid <= 0) { box.innerHTML = '<div class="card mute">Correction recorded (the total went down or stayed the same), so no receipt is offered.</div>'; return; }
+  const r = lastSaved, box = $('rcpt'), shareBtn = $('rcptPdf'), shareMsg = $('rcptPdfMsg');
+  shareBtn.disabled = !r || r.paid <= 0;
+  if (!r) { box.innerHTML = ''; shareMsg.textContent = 'Save a payment to enable PDF receipt sharing.'; return; }
+  if (r.paid <= 0) { box.innerHTML = '<div class="card mute">Correction recorded (the total went down or stayed the same), so no receipt is offered.</div>'; shareMsg.textContent = 'No new payment was received, so there is no receipt to share.'; return; }
+  shareMsg.textContent = 'Payment saved. Share the PDF receipt here or send a WhatsApp text receipt below.';
   const cs = contactsFor(r.flat), text = receiptMsg(r);
   box.innerHTML = `<div class="card"><b>Receipt ${esc(r.receipt)}</b> <span class="mute">Flat ${esc(r.flat)} · ${inr(r.paid)} · ${MONFULL[r.month]} ${r.year}</span>
-    <div style="margin-top:8px"><button class="btn main" id="rcptPdf">Share PDF receipt</button>
-      ${cs.length ? cs.map(c => `<a class="btn" target="_blank" rel="noopener" href="${wa(c.num, text)}">${btnLabel('WhatsApp text receipt to', c)}</a>`).join('') : `<span class="mute">${contacts ? 'No mobile number found for this flat in RR Contacts.' : 'RR Contacts is not connected' + (state.contactsErr ? ' (' + esc(state.contactsErr) + ')' : '') + '.'}</span> <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Open WhatsApp text receipt without a number</a>`}
-    </div><p id="rcptPdfMsg" class="mute" aria-live="polite"></p></div>`;
-  $('rcptPdf').onclick = shareReceiptPdf;
+    <div style="margin-top:8px">${cs.length ? cs.map(c => `<a class="btn" target="_blank" rel="noopener" href="${wa(c.num, text)}">${btnLabel('WhatsApp text receipt to', c)}</a>`).join('') : `<span class="mute">${contacts ? 'No mobile number found for this flat in RR Contacts.' : 'RR Contacts is not connected' + (state.contactsErr ? ' (' + esc(state.contactsErr) + ')' : '') + '.'}</span> <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Open WhatsApp text receipt without a number</a>`}</div></div>`;
 }
 async function shareReceiptPdf() {
   const btn = $('rcptPdf'), msg = $('rcptPdfMsg'), label = 'Share PDF receipt';
+  if (!lastSaved || lastSaved.paid <= 0) return;
   btn.disabled = true; msg.className = 'mute'; msg.textContent = '';
   try {
     if (!window.rrShareReceiptPdf) {
