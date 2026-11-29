@@ -1,11 +1,15 @@
-/* Builds the flat statement PDF in memory and hands it to the phone's share sheet (WhatsApp etc.). Loaded on demand. */
+/* Builds statement and payment receipt PDFs in memory for the phone's share sheet. Loaded on demand. */
+const addRrFonts = doc => {
+  doc.addFileToVFS('rr-reg.ttf', window.RR_FONT_REG); doc.addFont('rr-reg.ttf', 'RR', 'normal');
+  doc.addFileToVFS('rr-bold.ttf', window.RR_FONT_BOLD); doc.addFont('rr-bold.ttf', 'RR', 'bold');
+};
+
 window.rrBuildPdf = function (d) {
   const { jsPDF } = window.jspdf;
   const fmt = n => '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN');
   const cr = n => (n < 0 ? fmt(n) + ' Cr' : fmt(n));
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
-  doc.addFileToVFS('rr-reg.ttf', window.RR_FONT_REG); doc.addFont('rr-reg.ttf', 'RR', 'normal');
-  doc.addFileToVFS('rr-bold.ttf', window.RR_FONT_BOLD); doc.addFont('rr-bold.ttf', 'RR', 'bold');
+  addRrFonts(doc);
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 40;
   const years = d.years.map(y => y.year);
   const pending = d.due > 0 ? fmt(d.due) : d.due < 0 ? fmt(d.due) + ' advance' : 'Nil';
@@ -49,6 +53,71 @@ window.rrBuildPdf = function (d) {
   const file = new File([doc.output('blob')], fname, { type: 'application/pdf' });
   const text = 'Rituraj Regency – maintenance statement for Flat ' + d.flat + ' (' + years.join(', ') + '). Pending now: ' + pending + '.';
   return { doc, file, fname, text, pending };
+};
+
+window.rrBuildReceiptPdf = function (r) {
+  const { jsPDF } = window.jspdf;
+  const fmt = n => '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN');
+  const dueEn = r.due > 0 ? fmt(r.due) : r.due < 0 ? fmt(r.due) + ' advance' : 'Nil';
+  const dueHi = r.due > 0 ? fmt(r.due) : r.due < 0 ? fmt(r.due) + ' अग्रिम' : 'शून्य';
+  const modes = { Cash: ['Cash', 'नकद'], UPI: ['UPI', 'UPI'], Cheque: ['Cheque', 'चेक'], Other: ['Other', 'अन्य'] };
+  const mode = modes[r.mode] || modes.Other;
+  const enMonths = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  const hiMonths = ['जनवरी','फ़रवरी','मार्च','अप्रैल','मई','जून','जुलाई','अगस्त','सितंबर','अक्टूबर','नवंबर','दिसंबर'];
+  const monthEn = enMonths[r.month], monthHi = hiMonths[r.month];
+  const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+  addRrFonts(doc);
+  const M = 48, W = doc.internal.pageSize.getWidth();
+  let y = 62;
+  doc.setFont('RR', 'bold'); doc.setFontSize(18);
+  doc.text('Rituraj Regency', M, y);
+  y += 22; doc.setFontSize(13); doc.text('Payment Receipt | भुगतान रसीद', M, y);
+  y += 14; doc.setDrawColor(15, 76, 74); doc.setLineWidth(1); doc.line(M, y, W - M, y);
+  y += 24;
+  const section = (title, rows) => {
+    doc.setFont('RR', 'bold'); doc.setFontSize(12); doc.text(title, M, y); y += 20;
+    rows.forEach(([label, value]) => {
+      const labelLines = doc.splitTextToSize(String(label), 118);
+      const valueLines = doc.splitTextToSize(String(value), W - M * 2 - 132);
+      doc.setFont('RR', 'bold'); doc.setFontSize(10); doc.text(labelLines, M, y);
+      doc.setFont('RR', 'normal'); doc.text(valueLines, M + 132, y);
+      y += Math.max(19, Math.max(labelLines.length, valueLines.length) * 14 + 4);
+    });
+    y += 12;
+  };
+  section('Payment details', [
+    ['Receipt no.', r.receipt],
+    ['Flat', r.flat],
+    ['For', monthEn + ' ' + r.year],
+    ['Amount received', fmt(r.paid) + ' (' + mode[0] + ')'],
+    ['Date paid', r.dateTxt],
+    ...(r.prev > 0 ? [['Total received', fmt(r.total)]] : []),
+    ['Pending balance', dueEn]
+  ]);
+  section('भुगतान विवरण', [
+    ['रसीद क्र.', r.receipt],
+    ['फ्लैट', r.flat],
+    ['माह', monthHi + ' ' + r.year],
+    ['प्राप्त राशि', fmt(r.paid) + ' (' + mode[1] + ')'],
+    ['दिनांक', r.dateTxt],
+    ...(r.prev > 0 ? [['माह की कुल प्राप्त राशि', fmt(r.total)]] : []),
+    ['बकाया राशि', dueHi]
+  ]);
+  doc.setFont('RR', 'normal'); doc.setFontSize(10);
+  doc.text('Thank you | धन्यवाद', M, y);
+  const safeReceipt = String(r.receipt).replace(/[^\w-]/g, '-');
+  const fname = 'Receipt-' + String(r.flat).replace(/[^\w-]/g, '-') + '-' + safeReceipt + '.pdf';
+  const file = new File([doc.output('blob')], fname, { type: 'application/pdf' });
+  const text = 'Rituraj Regency payment receipt for Flat ' + r.flat + ', receipt ' + r.receipt + '.';
+  return { doc, file, fname, text };
+};
+
+window.rrShareReceiptPdf = async function (r) {
+  const { file, text } = window.rrBuildReceiptPdf(r);
+  if (!navigator.share || !navigator.canShare || !navigator.canShare({ files: [file] })) {
+    throw new Error('This browser cannot share PDF files. Try Chrome or Safari on a phone, or use the WhatsApp text receipt button.');
+  }
+  await navigator.share({ files: [file], title: 'Payment receipt – Flat ' + r.flat, text });
 };
 
 window.rrSharePdf = async function (d) {
