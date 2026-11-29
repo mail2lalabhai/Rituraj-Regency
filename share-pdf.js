@@ -156,8 +156,8 @@ window.rrBuildReceiptPdf = async function (r) {
   const hasDue = r.due !== undefined && r.due !== null;
   const due = hasDue ? Number(r.due) : 0;
   if (hasDue && !Number.isFinite(due)) throw new Error('Invalid pending balance for receipt.');
-  const dueEn = due > 0 ? fmt(due) : due < 0 ? fmt(due) + ' advance' : 'Nil';
-  const dueHi = due > 0 ? fmt(due) : due < 0 ? fmt(due) + ' अग्रिम' : 'शून्य';
+  const dueLabelEn = due < 0 ? (r.dueIsCurrent ? 'Current advance' : 'Advance') : (r.dueIsCurrent ? 'Current pending amount' : 'Pending amount');
+  const dueLabelHi = due < 0 ? (r.dueIsCurrent ? 'वर्तमान अग्रिम' : 'अग्रिम') : (r.dueIsCurrent ? 'वर्तमान बकाया राशि' : 'बकाया राशि');
   const modes = { Cash: ['Cash', 'नकद'], UPI: ['UPI', 'यूपीआई'], Cheque: ['Cheque', 'चेक'], Other: ['Other', 'अन्य'] };
   const mode = modes[r.mode] || modes.Other;
   const enMonths = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -184,7 +184,7 @@ window.rrBuildReceiptPdf = async function (r) {
     ['Amount received', fmt(r.paid) + ' via ' + mode[0] + ' on ' + r.dateTxt,
       rrHindiCell('प्राप्त राशि: ' + dateTxtHi + ' को ' + mode[1] + ' से ' + fmt(r.paid), languageWidth - 16)],
     ...(r.prev > 0 ? [['Total received', fmt(r.total), rrHindiCell('इस माह कुल प्राप्त राशि: ' + fmt(r.total), languageWidth - 16)]] : []),
-    ...(hasDue ? [['Pending balance', dueEn, rrHindiCell('बकाया राशि: ' + dueHi, languageWidth - 16)]] : [])
+    ...(hasDue ? [[dueLabelEn, fmt(due), rrHindiCell(dueLabelHi + ': ' + fmt(due), languageWidth - 16)]] : [])
   ];
   doc.autoTable({
     startY: y, margin: { left: M, right: M, bottom: 40 },

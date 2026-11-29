@@ -20,7 +20,7 @@ a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
 <main id="app"><div class="card">Loading…</div></main>
 <footer class="site-footer noprint"><a href="privacy-terms.html#privacy">Privacy Policy</a><a href="privacy-terms.html#terms">Terms of Service</a></footer>
 </div>
-<script src="common.js?v=9"></script>
+<script src="common.js?v=10"></script>
 <script>
 /* ===== MANAGER CONFIG – paste your two values ===== */
 const OAUTH_CLIENT_ID   = '767215235271-4urt2ac6ogl7b5i74ehalce7a4helk3n.apps.googleusercontent.com';
@@ -202,10 +202,15 @@ function renderPastReceipts(records) {
 }
 async function sharePastReceipt(record, button) {
   const status = button.nextElementSibling;
-  button.disabled = true; status.textContent = 'Preparing receipt…';
+  button.disabled = true; status.textContent = 'Refreshing current balance…';
   try {
-    await loadShareLib();
-    const result = await window.rrBuildReceiptPdf({ ...record, due: null });
+    await Promise.all([loadData(), loadShareLib()]);
+    const balanceYear = Object.keys(state.years).map(Number).sort((a, b) => b - a)
+      .find(year => state.years[year].flats[record.flat]);
+    const currentFlat = balanceYear === undefined ? null : state.years[balanceYear].flats[record.flat];
+    if (!currentFlat) throw new Error('Could not find the current balance for Flat ' + record.flat + '.');
+    status.textContent = 'Preparing receipt…';
+    const result = await window.rrBuildReceiptPdf({ ...record, due: currentFlat.due, dueIsCurrent: true });
     if (navigator.share && navigator.canShare && navigator.canShare({ files: [result.file] })) {
       await navigator.share({ files: [result.file], title: 'Payment receipt – Flat ' + record.flat, text: result.text });
       status.textContent = 'Share sheet opened.';
@@ -220,7 +225,7 @@ async function sharePastReceipt(record, button) {
 async function pastReceiptsUI() {
   app.innerHTML = `<div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="index.html">Maintenance</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#payment">Record payment</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
     <div class="card"><b>Past payment receipts</b>
-      <p class="mute">Timestamped entries with a positive payment amount are listed newest first. Historical pending balance is not stored, so it is omitted from these receipts.</p>
+      <p class="mute">Past receipt PDFs show the current sheet balance, not the balance on the original payment date. Negative balances are shown as advances.</p>
       <label class="mute" for="receiptSearch">Search by flat, receipt number or timestamp</label><input id="receiptSearch" type="search" autocomplete="off">
       <p id="receiptSummary" class="mute" aria-live="polite">Loading the Payments tab…</p></div>
     <div id="receiptResults"></div>`;
@@ -323,9 +328,10 @@ async function save() {
 
 /* ---------- Receipt ---------- */
 function receiptMsg(r) {
-  const mi = MODES[r.mode] || MODES.Other, [dEn, dHi] = duePair(r.due), part = r.prev > 0;
-  return `Rituraj Regency – Payment Receipt\nReceipt no: ${r.receipt}\nFlat: ${r.flat}\nFor: ${MONFULL[r.month]} ${r.year}\nAmount received: ${inr(r.paid)} (${mi[0]}) on ${r.dateTxt}\n${part ? 'Total received for the month: ' + inr(r.total) + '\n' : ''}Pending balance: ${dEn}\nThank you.\n\n` +
-    `ऋतुराज रीजेंसी – भुगतान रसीद\nरसीद क्र.: ${r.receipt}\nफ्लैट: ${r.flat}\nमाह: ${MHI[r.month]} ${r.year}\nप्राप्त राशि: ${inr(r.paid)} (${mi[1]}) दिनांक ${r.dateTxt}\n${part ? 'माह की कुल प्राप्त राशि: ' + inr(r.total) + '\n' : ''}बकाया राशि: ${dHi}\nधन्यवाद।`;
+  const mi = MODES[r.mode] || MODES.Other, advance = r.due < 0, dueLabelEn = advance ? 'Advance' : 'Pending amount';
+  const dueLabelHi = advance ? 'अग्रिम' : 'बकाया राशि', dueAmount = inr(r.due), part = r.prev > 0;
+  return `Rituraj Regency – Payment Receipt\nReceipt no: ${r.receipt}\nFlat: ${r.flat}\nFor: ${MONFULL[r.month]} ${r.year}\nAmount received: ${inr(r.paid)} (${mi[0]}) on ${r.dateTxt}\n${part ? 'Total received for the month: ' + inr(r.total) + '\n' : ''}${dueLabelEn}: ${dueAmount}\nThank you.\n\n` +
+    `ऋतुराज रीजेंसी – भुगतान रसीद\nरसीद क्र.: ${r.receipt}\nफ्लैट: ${r.flat}\nमाह: ${MHI[r.month]} ${r.year}\nप्राप्त राशि: ${inr(r.paid)} (${mi[1]}) दिनांक ${r.dateTxt}\n${part ? 'माह की कुल प्राप्त राशि: ' + inr(r.total) + '\n' : ''}${dueLabelHi}: ${dueAmount}\nधन्यवाद।`;
 }
 function rcptUI() {
   const r = lastSaved, box = $('rcpt'), shareBtn = $('rcptPdf'), shareMsg = $('rcptPdfMsg');
