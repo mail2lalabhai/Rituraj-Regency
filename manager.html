@@ -99,6 +99,7 @@ const btnLabel = (verb, c) => `${verb} ${c.label}${c.name ? ' (' + esc(c.name) +
 function signInScreen(msg) {
   app.innerHTML = `<div class="card"><b>Manager sign-in</b>
     <p class="mute">Sign in with the Google account that has been given edit access to the maintenance sheet. Only those accounts can save entries.</p>
+    <a class="btn" href="index.html">Maintenance</a> <a class="btn" href="expenses.html">Expenses</a>
     <button class="btn main" id="si">Sign in with Google</button><p id="siMsg" class="err">${esc(msg || '')}</p></div>`;
   $('si').onclick = async () => {
     try { $('si').disabled = true; await signIn(); $('siMsg').textContent = 'Loading data…'; await loadData(); await loadPaymentRows(); try { await loadContacts(); } catch (e) { contacts = null; state.contactsErr = e.message; } showManagerPage(); loadShareLib().catch(() => {}); }
@@ -117,17 +118,17 @@ function showManagerPage() {
 function mainUI() {
   const wy = Object.keys(state.years).map(Number).filter(y => y >= WRITE_FROM_YEAR).sort();
   if (!wy.length) { app.innerHTML = '<div class="card err">No year tab from ' + WRITE_FROM_YEAR + ' onwards was found in the sheet.</div>'; return; }
-  const now = istNow(), cy = wy.includes(now.getUTCFullYear()) ? now.getUTCFullYear() : wy[wy.length - 1];
+  const now = istNow(), currentMonth = now.getUTCMonth(), cy = wy.includes(now.getUTCFullYear()) ? now.getUTCFullYear() : wy[wy.length - 1];
   const opts = (arr, sel) => arr.map(([v, t]) => `<option value="${v}" ${String(v) === String(sel) ? 'selected' : ''}>${esc(t)}</option>`).join('');
   app.innerHTML = `
-    <div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="#receipts">Past receipts</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
+    <div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="index.html">Maintenance</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#receipts">Past receipts</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
     <div class="card"><b>Record a payment</b>
       <div class="f"><label class="mute" for="mFlat">Flat</label><select id="mFlat">${opts(flatKeys().map(f => [f, f]), '')}</select></div>
       <div class="two"><div class="f"><label class="mute" for="mYear">Year</label><select id="mYear">${opts(wy.map(y => [y, y]), cy)}</select></div>
-        <div class="f"><label class="mute" for="mMonth">Month</label><select id="mMonth">${opts(MONFULL.map((m, i) => [i, m]), now.getUTCMonth())}</select></div></div>
+        <div class="f"><label class="mute" for="mMonth">Month</label><select id="mMonth">${opts(MONFULL.map((m, i) => [i, m]), currentMonth)}</select></div></div>
       <div id="mInfo" class="mute"></div>
       <div class="f"><label class="mute" for="mAmt">New total received for this month (₹) – replaces the current value</label><input id="mAmt" type="number" inputmode="decimal" min="0" step="any"></div>
-      <div class="two"><div class="f"><label class="mute" for="mMode">Mode</label><select id="mMode">${opts(Object.keys(MODES).map(k => [k, k]), 'Cash')}</select></div>
+      <div class="two"><div class="f"><label class="mute" for="mMode">Mode</label><select id="mMode">${opts(Object.keys(MODES).map(k => [k, k]), 'UPI')}</select></div>
         <div class="f"><label class="mute" for="mDate">Date paid</label><input id="mDate" type="date" value="${isoDate(now)}"></div></div>
       <div class="f"><label class="mute" for="mNote">Note (shown publicly in the flat report)</label><input id="mNote" maxlength="80"></div>
       <button class="btn main" id="mSave">Save payment</button> <button class="btn" id="rcptPdf" disabled aria-describedby="rcptPdfMsg">Share PDF receipt</button>
@@ -217,7 +218,7 @@ async function sharePastReceipt(record, button) {
   } finally { button.disabled = false; }
 }
 async function pastReceiptsUI() {
-  app.innerHTML = `<div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="#payment">Record payment</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
+  app.innerHTML = `<div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="index.html">Maintenance</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#payment">Record payment</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
     <div class="card"><b>Past payment receipts</b>
       <p class="mute">Timestamped entries with a positive payment amount are listed newest first. Historical pending balance is not stored, so it is omitted from these receipts.</p>
       <label class="mute" for="receiptSearch">Search by flat, receipt number or timestamp</label><input id="receiptSearch" type="search" autocomplete="off">
