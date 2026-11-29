@@ -20,7 +20,7 @@ a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
 <main id="app"><div class="card">Loading…</div></main>
 <footer class="site-footer noprint"><a href="privacy-terms.html#privacy">Privacy Policy</a><a href="privacy-terms.html#terms">Terms of Service</a></footer>
 </div>
-<script src="common.js?v=7"></script>
+<script src="common.js?v=9"></script>
 <script>
 /* ===== MANAGER CONFIG – paste your two values ===== */
 const OAUTH_CLIENT_ID   = '767215235271-4urt2ac6ogl7b5i74ehalce7a4helk3n.apps.googleusercontent.com';
@@ -94,9 +94,18 @@ function signInScreen(msg) {
     <p class="mute">Sign in with the Google account that has been given edit access to the maintenance sheet. Only those accounts can save entries.</p>
     <button class="btn main" id="si">Sign in with Google</button><p id="siMsg" class="err">${esc(msg || '')}</p></div>`;
   $('si').onclick = async () => {
-    try { $('si').disabled = true; await signIn(); $('siMsg').textContent = 'Loading data…'; await loadData(); try { await loadContacts(); } catch (e) { contacts = null; state.contactsErr = e.message; } mainUI(); loadShareLib().catch(() => {}); }
+    try { $('si').disabled = true; await signIn(); $('siMsg').textContent = 'Loading data…'; await loadData(); try { await loadContacts(); } catch (e) { contacts = null; state.contactsErr = e.message; } showManagerPage(); loadShareLib().catch(() => {}); }
     catch (e) { signInScreen('Sign-in or loading failed: ' + e.message); }
   };
+}
+function signOutManager() {
+  if (auth.token && window.google) google.accounts.oauth2.revoke(auth.token, () => {});
+  auth.token = null; auth.exp = 0; auth.email = ''; auth.name = ''; auth.given = '';
+  contacts = null; lastSaved = null; location.hash = ''; signInScreen();
+}
+function showManagerPage() {
+  if (location.hash === '#receipts') pastReceiptsUI();
+  else mainUI();
 }
 function mainUI() {
   const wy = Object.keys(state.years).map(Number).filter(y => y >= WRITE_FROM_YEAR).sort();
@@ -104,7 +113,7 @@ function mainUI() {
   const now = istNow(), cy = wy.includes(now.getUTCFullYear()) ? now.getUTCFullYear() : wy[wy.length - 1];
   const opts = (arr, sel) => arr.map(([v, t]) => `<option value="${v}" ${String(v) === String(sel) ? 'selected' : ''}>${esc(t)}</option>`).join('');
   app.innerHTML = `
-    <div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <button class="btn" id="out" style="float:right">Sign out</button></div>
+    <div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="#receipts">Past receipts</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
     <div class="card"><b>Record a payment</b>
       <div class="f"><label class="mute" for="mFlat">Flat</label><select id="mFlat">${opts(flatKeys().map(f => [f, f]), '')}</select></div>
       <div class="two"><div class="f"><label class="mute" for="mYear">Year</label><select id="mYear">${opts(wy.map(y => [y, y]), cy)}</select></div>
@@ -117,7 +126,7 @@ function mainUI() {
       <button class="btn main" id="mSave">Save payment</button> <button class="btn" id="rcptPdf" disabled aria-describedby="rcptPdfMsg">Share PDF receipt</button>
       <p id="rcptPdfMsg" class="mute" aria-live="polite">Save a payment to enable PDF receipt sharing.</p><p id="mMsg"></p></div>
     <div id="rcpt"></div><div id="stmt"></div>`;
-  $('out').onclick = () => { if (auth.token && window.google) google.accounts.oauth2.revoke(auth.token, () => {}); auth.token = null; contacts = null; lastSaved = null; signInScreen(); };
+  $('out').onclick = signOutManager;
   const invalidateReceipt = () => { if (lastSaved) { lastSaved = null; rcptUI(); } };
   ['mFlat', 'mYear', 'mMonth'].forEach(id => $(id).onchange = () => { invalidateReceipt(); info(); if (id === 'mFlat') stmtUI(); });
   ['mAmt', 'mNote'].forEach(id => $(id).oninput = invalidateReceipt);
@@ -127,6 +136,103 @@ function mainUI() {
   rcptUI();
   info(); stmtUI();
 }
+function parsePaymentTimestamp(value) {
+  const parts = String(value ?? '').trim().match(/^(\d{1,2})-([A-Za-z]{3})-(\d{2})\s+(\d{1,2}):(\d{2})$/);
+  if (!parts) return null;
+  const month = MONFULL.findIndex(m => m.slice(0, 3).toLowerCase() === parts[2].toLowerCase());
+  if (month < 0) return null;
+  const year = 2000 + Number(parts[3]), day = Number(parts[1]), hour = Number(parts[4]), minute = Number(parts[5]);
+  const ms = Date.UTC(year, month, day, hour, minute), d = new Date(ms);
+  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month || d.getUTCDate() !== day || hour > 23 || minute > 59) return null;
+  return { text: String(value).trim(), ms };
+}
+function parsePaymentRows(rows) {
+  const records = [];
+  let timestamped = 0, invalidTimestamp = 0, invalidReceipt = 0;
+  (rows || []).forEach((row, rowIndex) => {
+    const rawTimestamp = String(row[1] ?? '').trim();
+    if (!rawTimestamp || ['time', 'timestamp'].includes(norm(rawTimestamp))) return;
+    timestamped++;
+    const stamp = parsePaymentTimestamp(rawTimestamp);
+    if (!stamp) { invalidTimestamp++; return; }
+    const receipt = String(row[0] ?? '').trim(), flat = String(row[4] ?? '').trim();
+    const year = Number(row[5]), monthName = String(row[6] ?? '').trim();
+    const month = MONFULL.findIndex(m => m.toLowerCase() === monthName.toLowerCase());
+    const prev = row[7] === '' || row[7] == null ? 0 : Number(row[7]);
+    const total = row[8] === '' || row[8] == null ? NaN : Number(row[8]);
+    const dateTxt = String(row[10] ?? '').trim();
+    const dateParts = dateTxt.match(/^(\d{2})-([A-Za-z]{3})-(\d{2})$/);
+    if (!receipt || !flat || !Number.isInteger(year) || year < 2000 || month < 0 || !Number.isFinite(prev) || !Number.isFinite(total) ||
+        !dateParts || !MONFULL.some(m => m.slice(0, 3).toLowerCase() === dateParts[2].toLowerCase())) {
+      invalidReceipt++; return;
+    }
+    const paid = total - prev;
+    if (paid <= 0) return;
+    const mode = String(row[9] ?? '').trim();
+    records.push({
+      rowIndex, receipt, flat, year, month, prev, total, paid,
+      mode: Object.prototype.hasOwnProperty.call(MODES, mode) ? mode : 'Other',
+      dateTxt, timestamp: stamp.text, timestampMs: stamp.ms
+    });
+  });
+  records.sort((a, b) => b.timestampMs - a.timestampMs || b.rowIndex - a.rowIndex);
+  return { records, timestamped, invalidTimestamp, invalidReceipt };
+}
+function renderPastReceipts(records) {
+  const query = $('receiptSearch').value.trim().toLowerCase();
+  const matches = records.map((record, index) => ({ record, index })).filter(({ record }) =>
+    [record.receipt, record.flat, record.timestamp].some(value => value.toLowerCase().includes(query)));
+  $('receiptResults').innerHTML = matches.length ? matches.map(({ record, index }) => `
+    <div class="card"><b>${esc(record.receipt)}</b> · Flat ${esc(record.flat)} · ${inr(record.paid)} via ${esc(record.mode)}
+      <div class="mute">Recorded ${esc(record.timestamp)} · Paid ${esc(record.dateTxt)} · ${esc(MONFULL[record.month])} ${record.year}</div>
+      <button class="btn" data-receipt-index="${index}">Share PDF receipt</button>
+      <span class="mute" id="receiptStatus${index}" aria-live="polite"></span></div>`).join('')
+    : '<div class="card mute">No matching payment receipts found.</div>';
+  $('receiptResults').querySelectorAll('[data-receipt-index]').forEach(button => {
+    button.onclick = () => sharePastReceipt(records[Number(button.dataset.receiptIndex)], button);
+  });
+}
+async function sharePastReceipt(record, button) {
+  const status = button.nextElementSibling;
+  button.disabled = true; status.textContent = 'Preparing receipt…';
+  try {
+    await loadShareLib();
+    const result = await window.rrBuildReceiptPdf({ ...record, due: null });
+    if (navigator.share && navigator.canShare && navigator.canShare({ files: [result.file] })) {
+      await navigator.share({ files: [result.file], title: 'Payment receipt – Flat ' + record.flat, text: result.text });
+      status.textContent = 'Share sheet opened.';
+    } else {
+      result.doc.save(result.fname);
+      status.textContent = 'PDF downloaded. Attach it to your message.';
+    }
+  } catch (e) {
+    status.textContent = e && e.name === 'AbortError' ? 'Sharing cancelled.' : 'Could not create receipt: ' + ((e && e.message) || e);
+  } finally { button.disabled = false; }
+}
+async function pastReceiptsUI() {
+  app.innerHTML = `<div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="#payment">Record payment</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
+    <div class="card"><b>Past payment receipts</b>
+      <p class="mute">Timestamped entries with a positive payment amount are listed newest first. Historical pending balance is not stored, so it is omitted from these receipts.</p>
+      <label class="mute" for="receiptSearch">Search by flat, receipt number or timestamp</label><input id="receiptSearch" type="search" autocomplete="off">
+      <p id="receiptSummary" class="mute" aria-live="polite">Loading the Payments tab…</p></div>
+    <div id="receiptResults"></div>`;
+  $('out').onclick = signOutManager;
+  let records = [];
+  $('receiptSearch').oninput = () => renderPastReceipts(records);
+  try {
+    const d = await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + PAYMENTS_TAB + "'!A:M") + '?valueRenderOption=UNFORMATTED_VALUE');
+    if (location.hash !== '#receipts') return;
+    const parsed = parsePaymentRows(d.values || []);
+    records = parsed.records;
+    $('receiptSummary').textContent = `${records.length} receipt${records.length === 1 ? '' : 's'} available from ${parsed.timestamped} timestamped row${parsed.timestamped === 1 ? '' : 's'}. Positive payment entries only.` +
+      (parsed.invalidTimestamp ? ` ${parsed.invalidTimestamp} row${parsed.invalidTimestamp === 1 ? '' : 's'} had an unreadable timestamp.` : '') +
+      (parsed.invalidReceipt ? ` ${parsed.invalidReceipt} row${parsed.invalidReceipt === 1 ? '' : 's'} had incomplete receipt details.` : '');
+    renderPastReceipts(records);
+  } catch (e) {
+    if (location.hash === '#receipts') $('receiptSummary').innerHTML = '<span class="err">Could not load payment history: ' + esc(e.message) + '</span>';
+  }
+}
+window.addEventListener('hashchange', () => { if (auth.token) showManagerPage(); });
 function target() {
   const flat = $('mFlat').value, year = +$('mYear').value, month = +$('mMonth').value;
   const f = state.years[year] && state.years[year].flats[flat];

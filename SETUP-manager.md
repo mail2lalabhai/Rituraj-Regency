@@ -32,9 +32,11 @@ const OAUTH_CLIENT_ID   = '...your client id...';
 const CONTACTS_SHEET_ID = '...contacts sheet id...';
 ```
 
-## 5. Upload to GitHub
-index.html, expenses.html, manager.html, common.js (v=2), style.css, share-pdf.js (v=2), rr-fonts.js.
-Share the link `.../manager.html` only with the managers. Open it in Chrome or Safari (not inside WhatsApp).
+## 5. Deploy and use
+Deploy the updated portal files: `index.html`, `expenses.html`, `manager.html`, `common.js`, and `share-pdf.js` (keep the existing font assets in the site).
+The portal navigation includes a Manager link, but manager functions still require Google sign-in with an account that has access to the maintenance sheet.
+After signing in, use **Past receipts** to find timestamped payment rows and share their receipts. Only rows with a positive payment amount are offered; the historical pending balance is omitted because it is not stored in the Payments tab.
+Open the manager page in Chrome or Safari (not inside WhatsApp).
 
 ## First test
 Sign in -> pick a flat -> enter a small amount -> Save. Check: Received cell changed, a line was added to
