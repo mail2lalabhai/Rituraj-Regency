@@ -12,6 +12,7 @@
 1. Share → add each manager's Gmail as **Editor**.
 2. Add a tab named exactly **Payments** with these headers in row 1 (A to M):
    Receipt no | Time | Manager email | Manager name | Flat | Year | Month | Previous received | New received | Mode | Date paid | Note | Cell
+   The manager page checks this tab before saving. Once a positive payment is recorded for a flat and month, further saves for that flat/month are blocked for every manager and the manager name is shown.
 3. Protect the ledger (this is what keeps managers out of everything else):
    open `manager.html#setup` on your site. It lists, for each year tab from 2026, the Received and Comments ranges.
    For each year tab: Data → Protect sheets and ranges → Add a sheet → pick the tab → Set permissions →
