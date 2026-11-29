@@ -88,39 +88,28 @@ window.rrBuildReceiptPdf = function (r) {
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   addRrFonts(doc);
   const M = 48, W = doc.internal.pageSize.getWidth();
+  const tableWidth = W - M * 2, labelWidth = tableWidth * 0.3, languageWidth = (tableWidth - labelWidth) / 2;
   addBrandHeader(doc, M, 24, 'Payment Receipt | भुगतान रसीद');
   let y = 91;
   doc.setDrawColor(15, 76, 74); doc.setLineWidth(1); doc.line(M, y, W - M, y);
   y += 20;
-  const section = (title, rows) => {
-    doc.setFont('RR', 'bold'); doc.setFontSize(12); doc.text(title, M, y); y += 20;
-    rows.forEach(([label, value]) => {
-      const labelLines = doc.splitTextToSize(String(label), 118);
-      const valueLines = doc.splitTextToSize(String(value), W - M * 2 - 132);
-      doc.setFont('RR', 'bold'); doc.setFontSize(10); doc.text(labelLines, M, y);
-      doc.setFont('RR', 'normal'); doc.text(valueLines, M + 132, y);
-      y += Math.max(19, Math.max(labelLines.length, valueLines.length) * 14 + 4);
-    });
-    y += 12;
-  };
-  section('Payment details', [
-    ['Receipt no.', r.receipt],
-    ['Flat', r.flat],
-    ['For', monthEn + ' ' + r.year],
-    ['Amount received', fmt(r.paid) + ' (' + mode[0] + ')'],
-    ['Date paid', r.dateTxt],
-    ...(r.prev > 0 ? [['Total received', fmt(r.total)]] : []),
-    ['Pending balance', dueEn]
-  ]);
-  section('भुगतान विवरण', [
-    ['रसीद क्र.', r.receipt],
-    ['फ्लैट', r.flat],
-    ['माह', monthHi + ' ' + r.year],
-    ['प्राप्त राशि', fmt(r.paid) + ' (' + mode[1] + ')'],
-    ['दिनांक', r.dateTxt],
-    ...(r.prev > 0 ? [['माह की कुल प्राप्त राशि', fmt(r.total)]] : []),
-    ['बकाया राशि', dueHi]
-  ]);
+  const body = [
+    [{ content: 'Flat No.', styles: { fontStyle: 'bold' } }, { content: String(r.flat), colSpan: 2, styles: { halign: 'center', fontStyle: 'bold' } }],
+    [{ content: 'Receipt No.', styles: { fontStyle: 'bold' } }, { content: String(r.receipt), colSpan: 2, styles: { halign: 'center', fontStyle: 'bold' } }],
+    ['Month / माह', monthEn + ' ' + r.year, monthHi + ' ' + r.year],
+    ['Amount received / प्राप्त राशि', fmt(r.paid) + ' via ' + mode[0] + ' on ' + r.dateTxt, r.dateTxt + ' को ' + mode[1] + ' से ' + fmt(r.paid)],
+    ...(r.prev > 0 ? [['Total received / इस माह कुल प्राप्त राशि', fmt(r.total), fmt(r.total)]] : []),
+    ['Pending balance / बकाया राशि', dueEn, dueHi]
+  ];
+  doc.autoTable({
+    startY: y, margin: { left: M, right: M, bottom: 40 },
+    head: [['Particular / विवरण', 'English', 'हिन्दी']],
+    body,
+    styles: { font: 'RR', fontSize: 10, cellPadding: 8, overflow: 'linebreak', valign: 'middle' },
+    headStyles: { fillColor: [15, 76, 74], textColor: 255, fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: labelWidth, fontStyle: 'bold' }, 1: { cellWidth: languageWidth }, 2: { cellWidth: languageWidth } }
+  });
+  y = doc.lastAutoTable.finalY + 24;
   doc.setFont('RR', 'normal'); doc.setFontSize(10);
   doc.text('Thank you | धन्यवाद', M, y);
   const safeReceipt = String(r.receipt).replace(/[^\w-]/g, '-');
