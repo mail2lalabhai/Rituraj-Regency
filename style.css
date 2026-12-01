@@ -48,8 +48,20 @@ code{background:var(--bg);padding:1px 5px;border-radius:4px;word-break:break-all
   tbody td:first-child{grid-column:1/-1;font-weight:700}
   tbody td.c{grid-column:1/-1}
   .mo table tbody td.c{grid-column:auto}
+  .mo table:not(.category-table) tbody tr:not(.summary) td:first-child{grid-column:1;grid-row:1}
+  .mo table:not(.category-table) tbody tr:not(.summary) td.c:not(.empty-note){grid-column:1/-1;grid-row:2}
+  .mo table:not(.category-table) tbody tr:not(.summary) td[data-label="Amount"]{grid-column:2;grid-row:1}
   .mo table tbody td.empty-note{display:none}
-  .mo table tbody td.empty-note + td[data-label="Amount"]{grid-column:2}
+  .mo table tbody td.empty-note + td[data-label="Amount"]{grid-column:2;grid-row:1}
+  table.expense-items-table{display:block}
+  table.expense-items-table thead{display:block}
+  table.expense-items-table thead tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 12px}
+  table.expense-items-table thead th{padding:4px;border-bottom:1px solid var(--line);color:var(--mute);font-size:.75rem}
+  table.expense-items-table thead th:nth-child(2){display:none}
+  table.expense-items-table thead th:first-child{text-align:left}
+  table.expense-items-table thead th:last-child{text-align:right}
+  table.expense-items-table tbody{display:block;width:100%}
+  table.expense-items-table tbody td[data-label="Amount"]{text-align:right}
   table.category-table{display:block}
   table.category-table thead{display:block}
   table.category-table thead tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 12px}
@@ -61,6 +73,7 @@ code{background:var(--bg);padding:1px 5px;border-radius:4px;word-break:break-all
   table.category-table tbody tr:not(.summary) td:first-child{grid-column:auto}
   table.category-table tbody td[data-label]{text-align:right}
   tbody td[data-label]::before{content:attr(data-label);display:block;color:var(--mute);font-size:.75rem;font-weight:400}
+  table.expense-items-table tbody td[data-label="Amount"]::before{display:none}
   table.category-table tbody td[data-label]::before{display:none}
   tbody tr.summary{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:8px 4px 0}
   tbody tr.summary th{padding:0;border:0;text-align:left;white-space:normal}
