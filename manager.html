@@ -20,13 +20,14 @@ a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
 <main id="app"><div class="card">Loading…</div></main>
 <footer class="site-footer noprint"><a href="privacy-terms.html#privacy">Privacy Policy</a><a href="privacy-terms.html#terms">Terms of Service</a></footer>
 </div>
-<script src="common.js?v=12"></script>
+<script src="common.js?v=13"></script>
 <script>
 /* ===== MANAGER CONFIG – paste your two values ===== */
 const OAUTH_CLIENT_ID   = '767215235271-4urt2ac6ogl7b5i74ehalce7a4helk3n.apps.googleusercontent.com';
 const CONTACTS_SHEET_ID = '14T_ZDs9u9CEuOpUTh7wlMDizjzh63uZsVj78mVZU0bQ';
 const WRITE_FROM_YEAR = 2026;           // earlier year tabs are read-only here
 const PAYMENTS_TAB = 'Payments', CONTACTS_TAB = 'Contacts', DRIVE_FOLDER = 'RR Statements';
+const EXPENSE_APPEND_START_ROW = 24, EXPENSE_MAX_ROWS = 1000;
 /* ================================================== */
 const SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile';
 const MHI = ['जनवरी','फ़रवरी','मार्च','अप्रैल','मई','जून','जुलाई','अगस्त','सितंबर','अक्टूबर','नवंबर','दिसंबर'];
@@ -150,10 +151,11 @@ function expenseUI() {
   app.innerHTML = `<div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="#payment">Record payment</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#receipts">Past receipts</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
     <div class="card"><b>Record an expense</b>
       ${configured ? `<div class="f"><label class="mute" for="expenseDate">Date paid</label><input id="expenseDate" type="date" value="${isoDate(now)}"></div>
+        <div class="f"><label class="mute" for="expensePaidBy">Paid By</label><input id="expensePaidBy" maxlength="80" autocomplete="off"></div>
         <div class="f"><label class="mute" for="expenseName">Paid to / for</label><input id="expenseName" maxlength="120" autocomplete="off"></div>
         <div class="f"><label class="mute" for="expenseAmount">Amount (₹)</label><input id="expenseAmount" type="number" inputmode="decimal" step="any"><span class="mute">Enter a negative amount for a credit or refund.</span></div>
         <div class="f"><label class="mute" for="expenseComment">Comments</label><input id="expenseComment" maxlength="200" autocomplete="off"></div>
-        <p class="mute">Paid By is recorded from your signed-in account. Entries are shown on the resident Expenses page. The portal appends records, but sheet editors can still edit rows directly in Google Sheets.</p>
+        <p class="mute">Each entry is recorded in Expense Log and in the matching month of Expences_YEAR. The resident Expenses page reads the annual tab. The payer is recorded in the sheet but not shown on the resident page.</p>
         <button class="btn main" id="expenseSave">Save expense</button><p id="expenseMsg" aria-live="polite"></p>` :
         `<p class="err">The "${esc(EXPENSE_LOG_TAB)}" tab is missing. The sheet owner must create it with the headers listed in SETUP-manager.md before expenses can be recorded.</p>`}
     </div>`;
@@ -165,45 +167,155 @@ function newExpenseSubmissionId() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
 }
-async function loadExpenseLogRows() {
-  const d = await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + EXPENSE_LOG_TAB + "'!A:J") + '?valueRenderOption=UNFORMATTED_VALUE');
-  const rows = d.values || [];
-  expenseLogColumns(rows);
-  parseExpenseLog(rows);
-  return rows;
+async function loadExpenseWriteData(year) {
+  if (!state.titles.includes(EXPENSE_LOG_TAB)) throw new Error('The "' + EXPENSE_LOG_TAB + '" tab is missing.');
+  const tab = state.titles.find(t => t.toLowerCase() === 'expences_' + year);
+  if (!tab) throw new Error('The "Expences_' + year + '" tab is missing.');
+  const ranges = ["'" + EXPENSE_LOG_TAB + "'!A:K", "'" + tab + "'!A1:CZ" + EXPENSE_MAX_ROWS];
+  const query = ranges.map(range => 'ranges=' + encodeURIComponent(range)).join('&');
+  const d = await tapi(S + SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&' + query);
+  const logRows = d.valueRanges[0].values || [], logColumns = expenseLogColumns(logRows);
+  if (logColumns.annualcell === undefined) throw new Error('Add "Annual Cell" to column K of the "' + EXPENSE_LOG_TAB + '" header row.');
+  parseExpenseLog(logRows);
+  const expenseRows = d.valueRanges[1].values || [], parsed = parseExp(tab, expenseRows);
+  return { tab, logRows, logColumns, expenseRows, parsed };
+}
+function expenseRowValues(parsed, month, rows, rowIndex, entry) {
+  const c = parsed.months[month].columns;
+  let serial = 0;
+  for (let ri = c.dataStart; ri < rowIndex; ri++) {
+    const raw = rows[ri] && rows[ri][c.sr], value = Number(raw);
+    if (raw !== undefined && raw !== '' && Number.isFinite(value)) serial = Math.max(serial, value);
+  }
+  return [serial + 1, entry.paidBy, entry.name, entry.amount, entry.comment];
+}
+function expenseWritePlan(tab, parsed, rows, month, entry) {
+  const block = parsed.months[month], c = block && block.columns;
+  if (!c || [c.sr, c.by, c.item, c.amount, c.comment].some(v => v === undefined)) {
+    throw new Error('The selected month in "' + tab + '" does not have the expected Sr No / Paid By / Paid to/for / Amount / Comments columns.');
+  }
+  if (c.sr !== c.start || c.by !== c.start + 1 || c.item !== c.start + 2 ||
+      c.amount !== c.start + 3 || c.comment !== c.start + 4) {
+    throw new Error('The column layout in "' + tab + '" is not the supported five-column month block.');
+  }
+  const firstWritable = EXPENSE_APPEND_START_ROW - 1, limit = Math.min(c.totalRow === null ? rows.length : c.totalRow, EXPENSE_MAX_ROWS);
+  let rowIndex = -1;
+  for (let ri = firstWritable; ri < limit; ri++) {
+    const row = rows[ri] || [];
+    if ([c.sr, c.by, c.item, c.amount, c.comment].every(col => String(row[col] ?? '').trim() === '')) { rowIndex = ri; break; }
+  }
+  if (rowIndex < 0 && c.totalRow !== null) throw new Error('No blank manager-entry row is available before the Total row in "' + tab + '". Ask the sheet owner to add a writable row.');
+  if (rowIndex < 0) {
+    let lastUsed = firstWritable - 1;
+    for (let ri = firstWritable; ri < limit; ri++) {
+      const row = rows[ri] || [];
+      if ([c.sr, c.by, c.item, c.amount, c.comment].some(col => String(row[col] ?? '').trim() !== '')) lastUsed = ri;
+    }
+    rowIndex = Math.max(firstWritable, lastUsed + 1);
+  }
+  if (rowIndex >= EXPENSE_MAX_ROWS) throw new Error('The writable area in "' + tab + '" is full. Ask the sheet owner to extend it.');
+  const range = "'" + tab + "'!" + colName(c.start) + (rowIndex + 1) + ':' + colName(c.end - 1) + (rowIndex + 1);
+  return { range, rowIndex, values: expenseRowValues(parsed, month, rows, rowIndex, entry) };
+}
+function expenseRangeRow(range, tab, parsed, month) {
+  const c = parsed.months[month] && parsed.months[month].columns;
+  const match = String(range || '').match(/^'([^']+)'!([A-Z]+)(\d+):([A-Z]+)(\d+)$/);
+  if (!c || !match || match[1] !== tab || match[2] !== colName(c.start) || match[4] !== colName(c.end - 1) ||
+      match[3] !== match[5]) throw new Error('The audit log contains an invalid annual cell reference.');
+  const rowIndex = Number(match[3]) - 1;
+  if (rowIndex < EXPENSE_APPEND_START_ROW - 1 || rowIndex >= EXPENSE_MAX_ROWS ||
+      (c.totalRow !== null && rowIndex >= c.totalRow)) throw new Error('The audit log points outside the writable area in "' + tab + '".');
+  return rowIndex;
+}
+async function readExpenseCell(range) {
+  const d = await tapi(S + SHEET_ID + '/values/' + encodeURIComponent(range) + '?valueRenderOption=UNFORMATTED_VALUE');
+  return d.values && d.values[0] ? d.values[0] : [];
+}
+const expenseRowMatches = (row, entry) => String(row[1] ?? '').trim() === entry.paidBy &&
+  String(row[2] ?? '').trim() === entry.name && Number(row[3]) === entry.amount &&
+  String(row[4] ?? '').trim() === entry.comment;
+const expenseRowBlank = row => !row.some(v => String(v ?? '').trim());
+async function updateExpenseCell(range, values) {
+  await tapi(S + SHEET_ID + '/values/' + encodeURIComponent(range) + '?valueInputOption=RAW', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values: [values] })
+  });
+}
+async function updateExpenseLogCell(rowNo, range) {
+  await updateExpenseCell("'" + EXPENSE_LOG_TAB + "'!K" + rowNo, [range]);
+}
+async function ensureAnnualExpense(data, month, entry, logRowNo, savedRange) {
+  let active = data, range = savedRange, rowIndex;
+  if (range) rowIndex = expenseRangeRow(range, active.tab, active.parsed, month);
+  else {
+    const plan = expenseWritePlan(active.tab, active.parsed, active.expenseRows, month, entry);
+    range = plan.range; rowIndex = plan.rowIndex;
+    await updateExpenseLogCell(logRowNo, range);
+  }
+  let current = await readExpenseCell(range);
+  if (expenseRowMatches(current, entry)) return;
+  if (!expenseRowBlank(current)) {
+    active = await loadExpenseWriteData(entry.year);
+    const plan = expenseWritePlan(active.tab, active.parsed, active.expenseRows, month, entry);
+    if (plan.range === range) throw new Error('The designated annual expense cell is occupied by different data. Ask the sheet owner to resolve the conflict.');
+    range = plan.range; rowIndex = plan.rowIndex;
+    await updateExpenseLogCell(logRowNo, range);
+    current = await readExpenseCell(range);
+    if (expenseRowMatches(current, entry)) return;
+    if (!expenseRowBlank(current)) throw new Error('A different expense was added at the next available row. Retry after checking the sheet.');
+  }
+  const values = expenseRowValues(active.parsed, month, active.expenseRows, rowIndex, entry);
+  await updateExpenseCell(range, values);
 }
 async function saveExpense() {
   const btn = $('expenseSave'), msg = $('expenseMsg'), date = $('expenseDate').value;
-  const name = $('expenseName').value.trim(), amount = Number($('expenseAmount').value), comment = $('expenseComment').value.trim();
+  const paidBy = $('expensePaidBy').value.trim(), name = $('expenseName').value.trim();
+  const amount = Number($('expenseAmount').value), comment = $('expenseComment').value.trim();
   const fail = text => { msg.className = 'err'; msg.textContent = text; };
-  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !name || $('expenseAmount').value === '' ||
-      !Number.isFinite(amount) || amount === 0) return fail('Enter a valid date, paid-to/for description, and non-zero amount.');
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !paidBy || !name || $('expenseAmount').value === '' ||
+      !Number.isFinite(amount) || amount === 0) return fail('Enter Paid By, a valid date, paid-to/for description, and a non-zero amount.');
   if (!auth.email) return fail('Could not identify the signed-in manager. Sign out and sign in again before saving.');
   if (!state.titles.includes(EXPENSE_LOG_TAB)) return fail('The "' + EXPENSE_LOG_TAB + '" tab is missing. Ask the sheet owner to set it up.');
   const [year, monthNum] = date.split('-').map(Number), month = monthNum - 1;
+  if (year < 2025) return fail('Expenses can only be recorded for 2025 and later.');
   const validDate = new Date(Date.UTC(year, month, Number(date.slice(8, 10))));
   if (validDate.getUTCFullYear() !== year || validDate.getUTCMonth() !== month || validDate.getUTCDate() !== Number(date.slice(8, 10))) {
     return fail('Enter a valid expense date.');
   }
   pendingExpenseId = pendingExpenseId || newExpenseSubmissionId();
-  const id = pendingExpenseId;
-  btn.disabled = true; msg.className = 'mute'; msg.textContent = 'Checking the expense log…';
+  const id = pendingExpenseId, entry = { id, date, year, month, paidBy, email: auth.email, name, amount, comment };
+  btn.disabled = true; msg.className = 'mute'; msg.textContent = 'Checking the expense log and annual sheet…';
   try {
-    const rows = await loadExpenseLogRows();
-    if (rows.slice(1).some(r => String(r[0] ?? '').trim() === id)) {
-      msg.className = 'ok-msg'; msg.textContent = 'This submission was already recorded; no duplicate row was added.';
+    let data = await loadExpenseWriteData(year);
+    const logIndex = data.logRows.findIndex((r, i) => i > 0 && String(r[0] ?? '').trim() === id);
+    if (logIndex >= 0) {
+      const row = data.logRows[logIndex], rowMatches = String(row[2] ?? '').trim() === date &&
+        Number(row[3]) === year && String(row[4] ?? '').trim() === MONFULL[month] &&
+        String(row[5] ?? '').trim() === paidBy && String(row[6] ?? '').trim() === auth.email &&
+        String(row[7] ?? '').trim() === name && Number(row[8]) === amount &&
+        String(row[9] ?? '').trim() === comment;
+      if (!rowMatches) throw new Error('This retry ID is already recorded with different details. Do not change the form while a save is being retried.');
+      await ensureAnnualExpense(data, month, entry, logIndex + 1, String(row[data.logColumns.annualcell] ?? '').trim());
+      msg.className = 'ok-msg'; msg.textContent = 'This expense was already recorded in Expense Log and the annual tab.';
     } else {
-      const now = istNow();
-      await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + EXPENSE_LOG_TAB + "'!A:J") + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', {
+      const plan = expenseWritePlan(data.tab, data.parsed, data.expenseRows, month, entry), now = istNow();
+      const result = await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + EXPENSE_LOG_TAB + "'!A:K") + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ values: [[id, stampTxt(now), date, year, MONFULL[month], auth.name || auth.email, auth.email, name, amount, comment]] })
+        body: JSON.stringify({ values: [[id, stampTxt(now), date, year, MONFULL[month], paidBy, auth.email, name, amount, comment, plan.range]] })
       });
-      msg.className = 'ok-msg'; msg.textContent = 'Expense saved. It will appear on the resident Expenses page after the page is reloaded.';
+      let logRowNo = Number(String(result.updates && result.updates.updatedRange || '').match(/!A(\d+):K\d+$/i)?.[1]);
+      if (!Number.isInteger(logRowNo) || logRowNo < 2) {
+        data = await loadExpenseWriteData(year);
+        const index = data.logRows.findIndex((r, i) => i > 0 && String(r[0] ?? '').trim() === id);
+        if (index < 0) throw new Error('The audit row could not be located after saving; retry to finish this entry.');
+        logRowNo = index + 1;
+      }
+      await ensureAnnualExpense(data, month, entry, logRowNo, plan.range);
+      msg.className = 'ok-msg'; msg.textContent = 'Saved to Expense Log and Expences_' + year + '. Reload the resident Expenses page to see it.';
     }
-    $('expenseName').value = ''; $('expenseAmount').value = ''; $('expenseComment').value = '';
+    $('expensePaidBy').value = ''; $('expenseName').value = ''; $('expenseAmount').value = ''; $('expenseComment').value = '';
     pendingExpenseId = null;
   } catch (e) {
-    fail('Could not confirm the expense save: ' + e.message + ' If the request may have completed, retry here; the submission ID will be checked to avoid a duplicate.');
+    fail('Could not finish saving the expense: ' + e.message + ' Keep the form unchanged and retry; the audit ID will be checked to avoid a duplicate.');
   } finally { btn.disabled = false; }
 }
 function parsePaymentTimestamp(value) {
@@ -499,8 +611,9 @@ async function setupView() {
       const first = fl[0].months, cols = [...new Set(first.flatMap(x => [x.rc, x.cc]).filter(c => c !== undefined))].sort((a, b) => a - b);
       return `<div class="card"><b>${y}</b><p><code>${cols.map(c => colName(c) + r1 + ':' + colName(c) + r2).join(', ')}</code></p></div>`;
     }).join('') +
-    `<div class="card"><b>${EXPENSE_LOG_TAB}</b><p class="mute">Create this tab with the exact A:J headers from SETUP-manager.md. Keep it unprotected so managers can append expense records. This is append-only through the portal, not tamper-proof: sheet editors can also change rows directly.</p></div>` +
-    '<p class="mute">Also protect every other tab (owner only) except "' + PAYMENTS_TAB + '" and "' + EXPENSE_LOG_TAB + '", which managers must be able to edit.</p>';
+    `<div class="card"><b>Annual expense tabs</b><p class="mute">For each Expences_YYYY tab from 2025 onward, protect the sheet owner-only except for B24:BI1000. The portal adds rows only in this writable area; rows above 24 remain protected.</p><p class="mute">Managers can also manually edit cells inside the writable area. If a new year sheet has historical entries beyond row 23, the owner must adjust the protected range and EXPENSE_APPEND_START_ROW together.</p></div>` +
+    `<div class="card"><b>${EXPENSE_LOG_TAB}</b><p class="mute">Create or update this tab with the A:K headers from SETUP-manager.md. Keep it unprotected so managers can append audit entries. The portal writes the annual cell reference in column K.</p></div>` +
+    '<p class="mute">Protect every other tab (owner only), including historical expense tabs not used for manager entry. Leave "' + PAYMENTS_TAB + '" and "' + EXPENSE_LOG_TAB + '" unprotected.</p>';
 }
 
 if (location.hash === '#setup') setupView().catch(e => { app.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; });
