@@ -15,7 +15,7 @@
 <main id="app"><div class="card">Loading…</div></main>
 <footer class="site-footer noprint"><a href="privacy-terms.html#privacy">Privacy Policy</a><a href="privacy-terms.html#terms">Terms of Service</a></footer>
 </div>
-<script src="common.js?v=14"></script>
+<script src="common.js?v=15"></script>
 <script>
 /* ---------- Expenses: month-wise, year by year ---------- */
 let activeExpensesTab = 'expenses';
@@ -39,30 +39,30 @@ function monthlyBalanceHtml() {
   const now = new Date(Date.now() + 19800000), currentYear = now.getUTCFullYear(), currentMonth = now.getUTCMonth();
   const years = [...new Set([...Object.keys(state.years), ...Object.keys(state.exp)])]
     .map(Number).filter(y => y >= 2025 && y <= currentYear).sort((a, b) => a - b);
-  if (!years.length) return '<div class="card">No monthly received totals are available from 2025 onward.</div>';
-  const rows = []; let balance = 0;
+  if (!years.length) return '<div class="card">No monthly Cash in Hand values are available from 2025 onward.</div>';
+  const rows = [];
   for (const year of years) {
     const annual = state.years[year];
-    if (!annual || !annual.received) return `<div class="card err">Cannot calculate the Monthly Balance: the ${year} maintenance sheet has no Total row with monthly received amounts.</div>`;
+    if (!annual || !annual.received) return `<div class="card err">Cannot display the Monthly Balance: the ${year} maintenance sheet has no Total row with monthly received amounts.</div>`;
+    if (!annual.cashInHand) return `<div class="card err">Cannot display the Monthly Balance: the ${year} maintenance sheet has no row labeled Cash in Hand.</div>`;
     const lastMonth = year === currentYear ? currentMonth : 11;
     for (let month = 0; month <= lastMonth; month++) {
-      if (annual.received[month] === undefined) return `<div class="card err">Cannot calculate the Monthly Balance: the Total row in ${year} is missing ${MONFULL[month]}.</div>`;
+      if (annual.received[month] === undefined) return `<div class="card err">Cannot display the Monthly Balance: the Total row in ${year} is missing ${MONFULL[month]}.</div>`;
+      if (annual.cashInHand[month] === undefined) return `<div class="card err">Cannot display the Monthly Balance: the Cash in Hand row in ${year} is missing ${MONFULL[month]}.</div>`;
       const expenses = state.exp[year] && state.exp[year].months[month]
         ? state.exp[year].months[month].items.reduce((sum, item) => sum + item.amt, 0) : 0;
-      const received = annual.received[month], opening = balance;
-      balance += received - expenses;
-      rows.push({ year, month, opening, received, expenses, closing: balance });
+      rows.push({ year, month, received: annual.received[month], expenses, cashInHand: annual.cashInHand[month] });
     }
   }
   const money = n => (n < 0 ? '−' : '') + inr(n);
   const status = n => n > 0 ? 'Available with society' : n < 0 ? 'Advance due to members' : 'Balanced';
   return `<div class="pr"><h1>Rituraj Regency – Monthly Society Balance</h1><div>Printed ${new Date().toLocaleDateString('en-IN')}</div></div>
     <div class="card"><h2>Monthly Society Balance</h2>
-      <p class="mute">Running balance starts at ₹0 in ${rows[0].year} and carries forward month to month. Received totals come from each maintenance sheet’s Total row; expenses include credits/refunds recorded in the annual expense tabs.</p>
-      <div class="scroll"><table><thead><tr><th>Month</th><th>Opening</th><th>Received</th><th>Expenses</th><th>Closing balance</th></tr></thead><tbody>
-        ${rows.map(r => `<tr><td>${MONFULL[r.month]} ${r.year}</td><td>${money(r.opening)}</td><td>${money(r.received)}</td><td>${money(r.expenses)}</td><td><b>${money(r.closing)}</b><br><span class="${r.closing < 0 ? 'due' : 'ok'}">${status(r.closing)}</span></td></tr>`).join('')}
+      <p class="mute">Cash in hand is read directly from each maintenance sheet’s Cash in Hand row. Received totals and recorded expenses are shown for context; they are not used to calculate this value.</p>
+      <div class="scroll"><table><thead><tr><th>Month</th><th>Received</th><th>Expenses</th><th>Cash in hand (sheet)</th></tr></thead><tbody>
+        ${rows.map(r => `<tr><td>${MONFULL[r.month]} ${r.year}</td><td>${money(r.received)}</td><td>${money(r.expenses)}</td><td><b>${money(r.cashInHand)}</b><br><span class="${r.cashInHand < 0 ? 'due' : 'ok'}">${status(r.cashInHand)}</span></td></tr>`).join('')}
       </tbody></table></div>
-      <p class="mute">This is a society funds balance, not a physical-cash count. Positive means funds available with the society; negative means an advance is due to members.</p>
+      <p class="mute">Positive values indicate funds available with the society; negative values indicate an advance due to members.</p>
       <button class="btn noprint" id="balancePrint">Print / Save PDF</button></div>`;
 }
 function expView() {
