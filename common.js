@@ -24,7 +24,7 @@ const API = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;
 const MON = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
 const MONFULL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const EXPENSE_LOG_TAB = 'Expense Log';
-const EXPENSE_LOG_HEADERS = ['Submission ID', 'Recorded At (IST)', 'Expense Date', 'Year', 'Month', 'Paid By', 'Manager Email', 'Paid to/for', 'Amount', 'Comments'];
+const EXPENSE_LOG_HEADERS = ['Submission ID', 'Recorded At (IST)', 'Expense Date', 'Year', 'Month', 'Paid By', 'Manager Email', 'Paid to/for', 'Amount', 'Comments', 'Annual Cell'];
 const $ = id => document.getElementById(id);
 const app = $('app');
 function setNav(active) {
@@ -85,25 +85,39 @@ function parseYear(title, rows) {
 }
 
 /*EXP-PARSE-START*/
-/* Expences_<year>: month blocks side by side (Sr No, Paid By, Paid to/for, Amount, Comments); Paid By is never read. */
+/* Expences_<year>: month blocks side by side (Sr No, Paid By, Paid to/for, Amount, Comments). */
 function parseExp(title, rows) {
   const FULL = MONFULL.map(m => m.toLowerCase());
-  const mr = rows.findIndex(r => r.filter(v => FULL.includes(norm(v))).length >= 3);
+  const monthOf = value => {
+    const label = norm(value);
+    return FULL.findIndex(m => label === m || label.startsWith(m + 'srno'));
+  };
+  const mr = rows.findIndex(r => r.filter(v => monthOf(v) >= 0).length >= 3);
   if (mr < 0) return parseExp2024(title, rows);
   const hdr = rows[mr], sub = rows[mr + 1] || [], starts = [], months = {};
-  hdr.forEach((v, c) => { const m = FULL.indexOf(norm(v)); if (m >= 0) starts.push({ c, m }); });
+  hdr.forEach((v, c) => { const m = monthOf(v); if (m >= 0) starts.push({ c, m }); });
+  const inlineHeaders = starts.some(s => norm(hdr[s.c]) !== FULL[s.m]), labels = inlineHeaders ? hdr : sub;
+  const dataStart = mr + (inlineHeaders ? 1 : 2);
   starts.forEach((s, i) => {
-    const end = i + 1 < starts.length ? starts[i + 1].c : Math.max(hdr.length, sub.length) + 1;
-    let it, am, cm;
-    for (let c = s.c; c < end; c++) { const l = norm(sub[c]); if (l === 'paidto/for') it = c; else if (l === 'amount') am = c; else if (l === 'comments') cm = c; }
-    if (it === undefined || am === undefined) return;
-    const items = []; let sheetTotal = null;
-    for (const r of rows.slice(mr + 2)) {
-      if (norm(r[s.c]) === 'total') { sheetTotal = num(r[am]); break; }
-      const name = String(r[it] ?? '').trim(), amt = num(r[am]);
-      if (name && amt) items.push({ name, amt, comment: cm !== undefined ? String(r[cm] ?? '').trim() : '' });
+    const end = i + 1 < starts.length ? starts[i + 1].c : Math.max(hdr.length, sub.length);
+    let sr = inlineHeaders ? s.c : undefined, by, it, am, cm;
+    for (let c = s.c; c < end; c++) {
+      const l = norm(labels[c]);
+      if (l === 'srno') sr = c;
+      else if (l === 'paidby') by = c;
+      else if (l === 'paidto/for') it = c;
+      else if (l === 'amount') am = c;
+      else if (l === 'comments') cm = c;
     }
-    months[s.m] = { items, sheetTotal };
+    if (it === undefined || am === undefined) return;
+    const items = []; let sheetTotal = null, totalRow = null;
+    for (let ri = dataStart; ri < rows.length; ri++) {
+      const r = rows[ri];
+      if (norm(r[s.c]) === 'total') { sheetTotal = num(r[am]); totalRow = ri; break; }
+      const name = String(r[it] ?? '').trim(), amt = num(r[am]);
+      if (name && amt) items.push({ name, amt, comment: cm !== undefined ? String(r[cm] ?? '').trim() : '', paidBy: by !== undefined ? String(r[by] ?? '').trim() : '' });
+    }
+    months[s.m] = { items, sheetTotal, columns: { sr, by, item: it, amount: am, comment: cm, dataStart, totalRow, start: s.c, end } };
   });
   return { year: +String(title).match(/20\d\d/)[0], months };
 }
@@ -128,11 +142,14 @@ function parseExp2024(title, rows) {
 
 function expenseLogColumns(rows) {
   const hdr = (rows[0] || []).map(norm);
-  const columns = EXPENSE_LOG_HEADERS.map(norm);
-  if (columns.some((name, i) => hdr[i] !== name)) {
-    throw new Error('The "' + EXPENSE_LOG_TAB + '" tab must have the expected headers in columns A:J.');
+  const columns = EXPENSE_LOG_HEADERS.slice(0, 10).map(norm);
+  if (columns.some((name, i) => hdr[i] !== name) ||
+      (hdr[10] !== undefined && hdr[10] !== norm(EXPENSE_LOG_HEADERS[10]))) {
+    throw new Error('The "' + EXPENSE_LOG_TAB + '" tab must have the expected headers in columns A:J, with "Annual Cell" in K1 for new entries.');
   }
-  return Object.fromEntries(columns.map((name, i) => [name, i]));
+  const result = Object.fromEntries(columns.map((name, i) => [name, i]));
+  if (hdr[10] === norm(EXPENSE_LOG_HEADERS[10])) result.annualcell = 10;
+  return result;
 }
 function parseExpenseLog(rows) {
   if (!rows.length) throw new Error('The "' + EXPENSE_LOG_TAB + '" tab is empty or missing its header row.');
@@ -147,7 +164,7 @@ function parseExpenseLog(rows) {
     const month = MONFULL.findIndex(m => m.toLowerCase() === monthName.toLowerCase());
     const paidBy = String(r[c.paidby] ?? '').trim(), email = String(r[c.manageremail] ?? '').trim();
     const name = String(r[c['paidto/for']] ?? '').trim(), amt = Number(r[c.amount]);
-    const comment = String(r[c.comments] ?? '').trim();
+    const comment = String(r[c.comments] ?? '').trim(), annualCell = c.annualcell === undefined ? '' : String(r[c.annualcell] ?? '').trim();
     const dm = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (!id || !recordedAt || !paidBy || !email || !name || !Number.isFinite(amt) || amt === 0 ||
         !Number.isInteger(year) || month < 0 || !dm) {
@@ -161,7 +178,7 @@ function parseExpenseLog(rows) {
     }
     if (ids.has(id)) throw new Error('The "' + EXPENSE_LOG_TAB + '" tab has a duplicate submission ID on row ' + rowNo + '.');
     ids.add(id);
-    records.push({ id, year, month, item: { name, amt, comment } });
+    records.push({ id, year, month, item: { name, amt, comment, paidBy }, annualCell });
   });
   return records;
 }
@@ -171,21 +188,27 @@ async function load(need) {
   const meta = await api('?fields=sheets.properties.title');
   const titles = meta.sheets.map(s => s.properties.title);
   const yrs = need.includes('years') ? titles.filter(t => /^20\d\d$/.test(t)).sort() : [];
-  const exps = need.includes('exp') ? titles.filter(t => /^expen[cs]es_20\d\d$/i.test(t)) : [];
+  const expByYear = new Map();
+  if (need.includes('exp')) titles.forEach(t => {
+    const match = t.match(/^(expences|expenses)_(20\d\d)$/i);
+    if (!match) return;
+    const year = Number(match[2]), previous = expByYear.get(year);
+    if (!previous || /^expences_/i.test(t)) expByYear.set(year, t);
+  });
+  const exps = [...expByYear.entries()].sort((a, b) => a[0] - b[0]).map(([, title]) => title);
   const log = need.includes('exp') && titles.includes(EXPENSE_LOG_TAB) ? [EXPENSE_LOG_TAB] : [];
   const want = yrs.concat(exps, log, titles.includes('Access') ? ['Access'] : []);
   if (need.includes('exp')) state.exp = {};
-  const q = want.map(t => 'ranges=' + encodeURIComponent(t === EXPENSE_LOG_TAB ? "'" + t + "'!A:J" : "'" + t + "'!A1:" + MAX_COLS + MAX_ROWS)).join('&');
+  const q = want.map(t => 'ranges=' + encodeURIComponent(t === EXPENSE_LOG_TAB ? "'" + t + "'!A:K" : "'" + t + "'!A1:" + MAX_COLS + MAX_ROWS)).join('&');
   const data = await api('/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&' + q);
   data.valueRanges.forEach((vr, i) => {
     const t = want[i], rows = vr.values || [];
     if (t === 'Access') { state.accessOk = true; rows.forEach(r => { if (r[0] !== undefined && r[1]) state.access[String(r[0]).trim()] = String(r[1]).trim().toLowerCase(); }); }
     else if (t === EXPENSE_LOG_TAB) {
-      parseExpenseLog(rows).forEach(r => {
+      parseExpenseLog(rows).filter(r => !r.annualCell).forEach(r => {
         const year = state.exp[r.year] || (state.exp[r.year] = { year: r.year, months: {} });
         const month = year.months[r.month] || (year.months[r.month] = { items: [], sheetTotal: null });
         month.items.push(r.item);
-        month.sheetTotal = null;
       });
     }
     else if (/^expen/i.test(t)) { const e = parseExp(t, rows); if (e) state.exp[e.year] = e; }
