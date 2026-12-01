@@ -25,6 +25,7 @@ const MON = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','
 const MONFULL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const EXPENSE_LOG_TAB = 'Expense Log';
 const EXPENSE_LOG_HEADERS = ['Submission ID', 'Recorded At (IST)', 'Expense Date', 'Year', 'Month', 'Paid By', 'Manager Email', 'Paid to/for', 'Amount', 'Comments', 'Annual Cell'];
+const PORTAL_SETTINGS_TAB = 'Portal Settings';
 const $ = id => document.getElementById(id);
 const app = $('app');
 function setNav(active) {
@@ -37,7 +38,7 @@ const norm = v => String(v ?? '').toLowerCase().replace(/[\s.]/g, '');
 const sha = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
 const hashPin = (flat, pin) => sha('rr|' + flat + '|' + pin);
 
-const state = { years: {}, access: {}, accessOk: false, sel: null, exp: {}, expSel: null };
+const state = { years: {}, access: {}, accessOk: false, sel: null, exp: {}, expSel: null, monthlyBalanceVisible: false };
 
 async function api(path) {
   const r = await fetch(API + path + (path.includes('?') ? '&' : '?') + 'key=' + API_KEY);
@@ -66,11 +67,11 @@ function parseYear(title, rows) {
     }
     if (b.oc !== undefined && b.rec !== undefined) blocks.push(b);
   });
-  const flats = {};
+  const flats = {}; let totalRow = null;
   for (let ri = h + 3; ri < rows.length; ri++) {
     const r = rows[ri];
     const flat = String(r[2] ?? '').trim();
-    if (norm(r[1]) === 'total') break;
+    if (norm(r[1]) === 'total') { totalRow = r; break; }
     if (!flat) continue;
     const months = blocks.map(b => {
       const old = num(r[b.old]), oc = num(r[b.oc]);
@@ -81,7 +82,9 @@ function parseYear(title, rows) {
     const last = [...months].reverse().find(x => x.billed || x.rec || x.tank);
     flats[flat] = { row: ri, name: String(r[1] ?? '').trim(), months, due: dueCol > 0 && r[dueCol] !== undefined ? num(r[dueCol]) : (last ? last.bal : 0) };
   }
-  return { year: +title, flats };
+  const received = totalRow ? Object.fromEntries(blocks.map(b =>
+    [b.m, num(totalRow[b.rec]) + (b.tank === undefined ? 0 : num(totalRow[b.tank]))])) : null;
+  return { year: +title, flats, received };
 }
 
 /*EXP-PARSE-START*/
@@ -151,6 +154,14 @@ function expenseLogColumns(rows) {
   if (hdr[10] === norm(EXPENSE_LOG_HEADERS[10])) result.annualcell = 10;
   return result;
 }
+function parsePortalSettings(rows) {
+  if (norm(rows[0] && rows[0][0]) !== 'setting' || norm(rows[0] && rows[0][1]) !== 'value' ||
+      norm(rows[1] && rows[1][0]) !== 'showmonthlybalance' ||
+      !['true', 'false'].includes(norm(rows[1] && rows[1][1]))) {
+    throw new Error('The "' + PORTAL_SETTINGS_TAB + '" tab must have Setting / Value headers and a Show Monthly Balance value of TRUE or FALSE.');
+  }
+  return norm(rows[1][1]) === 'true';
+}
 function parseExpenseLog(rows) {
   if (!rows.length) throw new Error('The "' + EXPENSE_LOG_TAB + '" tab is empty or missing its header row.');
   const c = expenseLogColumns(rows);
@@ -187,7 +198,16 @@ function parseExpenseLog(rows) {
 async function load(need) {
   const meta = await api('?fields=sheets.properties.title');
   const titles = meta.sheets.map(s => s.properties.title);
-  const yrs = need.includes('years') ? titles.filter(t => /^20\d\d$/.test(t)).sort() : [];
+  state.monthlyBalanceVisible = false;
+  if (need.includes('exp') && titles.includes(PORTAL_SETTINGS_TAB)) {
+    const settings = await api('/values/' + encodeURIComponent("'" + PORTAL_SETTINGS_TAB + "'!A1:B2") + '?valueRenderOption=UNFORMATTED_VALUE');
+    state.monthlyBalanceVisible = parsePortalSettings(settings.values || []);
+  }
+  const allYears = titles.filter(t => /^20\d\d$/.test(t)).sort();
+  const balanceYear = new Date(Date.now() + 19800000).getUTCFullYear();
+  const yrs = need.includes('years') ? allYears :
+    state.monthlyBalanceVisible ? allYears.filter(t => +t >= 2025 && +t <= balanceYear) : [];
+  if (need.includes('years') || need.includes('exp')) state.years = {};
   const expByYear = new Map();
   if (need.includes('exp')) titles.forEach(t => {
     const match = t.match(/^(expences|expenses)_(20\d\d)$/i);
