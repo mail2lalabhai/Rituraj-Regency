@@ -13,9 +13,9 @@
 2. Add a tab named exactly **Payments** with these headers in row 1 (A to M):
    Receipt no | Time | Manager email | Manager name | Flat | Year | Month | Previous received | New received | Mode | Date paid | Note | Cell
    The manager page checks this tab before saving. Once a positive payment is recorded for a flat and month, further saves for that flat/month are blocked for every manager and the manager name is shown.
-3. Add a tab named exactly **Expense Log** with these headers in row 1 (A to K):
-   Submission ID | Recorded At (IST) | Expense Date | Year | Month | Paid By | Manager Email | Paid to/for | Amount | Comments | Annual Cell
-   The Manager page appends an audit entry here and writes the matching expense into the appropriate month block of `Expences_<year>`. The resident Expenses page reads the annual tabs; the annual cell reference in column K prevents the audit row from being counted twice. Keep this tab unprotected so managers can append entries. Managers can also edit it directly in Google Sheets. If you created the tab using the earlier A:J setup, add **Annual Cell** to K1 before using the updated Manager page.
+3. Add a tab named exactly **Expense Log** with these headers in row 1 (A to L):
+   Submission ID | Recorded At (IST) | Expense Date | Year | Month | Paid By | Manager Email | Paid to/for | Mode | Amount | Comments | Annual Cell
+   The Manager page appends an audit entry here, including the selected payment mode, and writes the matching expense into the appropriate month block of `Expences_<year>`. The resident Expenses page reads the annual tabs; the annual cell reference in column L prevents the audit row from being counted twice. Keep this tab unprotected so managers can append entries. Managers can also edit it directly in Google Sheets. If you already have the Expense Log tab, insert the Mode column immediately after Paid to/for and keep Annual Cell last.
 4. Add a tab named exactly **Portal Settings** with `Setting` and `Value` in A1:B1, `Show Monthly Balance` in A2, and `FALSE` in B2. Protect the tab owner-only except for B2, which managers need to control the Monthly Balance tab visibility from the Manager page. The setting controls display only; it does not make the underlying shared-sheet data private. The toggle is off by default.
 5. Protect the ledger (this is what keeps managers out of everything else):
    open `manager.html#setup` on your site. It lists, for each year tab from 2026, the Received and Comments ranges.
@@ -41,7 +41,7 @@ const CONTACTS_SHEET_ID = '...contacts sheet id...';
 ## 5. Deploy and use
 Deploy the updated portal files: `index.html`, `expenses.html`, `manager.html`, `common.js`, and `share-pdf.js` (keep the existing font assets in the site).
 The portal navigation includes a Manager link, but manager functions still require Google sign-in with an account that has access to the maintenance sheet.
-After signing in, use **Record expense** to enter Paid By, date, payee/purpose, amount, and comments. Each save adds an audit row to **Expense Log** and a data row to the matching month in `Expences_<year>`; the resident page displays the annual-tab entry after reload. Use **Past receipts** to find timestamped payment rows and share their receipts. Only rows with a positive payment amount are offered; the historical pending balance is omitted because it is not stored in the Payments tab.
+After signing in, use **Record expense** to enter Name - Paid by, date, payment mode, payee/purpose, amount, and comments. Each save adds an audit row to **Expense Log** and a data row to the matching month in `Expences_<year>`; the resident page displays the annual-tab entry after reload. Use **Past receipts** to find timestamped payment rows and share their receipts. Only rows with a positive payment amount are offered; the historical pending balance is omitted because it is not stored in the Payments tab.
 On the Manager home page, use **Monthly Balance visibility** to show or hide a read-only Monthly Balance tab on the resident Expenses page. The monthly cash-in-hand amount is read directly from each maintenance sheet's row labeled **Cash in Hand**. Received totals and recorded expenses are shown for context only and are not used to calculate that value. A negative amount is shown as an advance due to members.
 Open the manager page in Chrome or Safari (not inside WhatsApp).
 
@@ -49,6 +49,6 @@ Open the manager page in Chrome or Safari (not inside WhatsApp).
 Sign in -> pick a flat -> enter a small amount -> Save. Check: Received cell changed, a line was added to
 Comments, a row appeared in Payments, and the flat's pending amount dropped.
 
-Then select **Record expense** -> enter Paid By, date, payee/purpose, amount, and comments -> Save. Check that the **Expense Log** audit row includes the annual cell reference, the matching `Expences_<year>` month block contains all five values, and the resident Expenses page displays the entry only once.
+Then select **Record expense** -> enter Name - Paid by, date, payment mode, payee/purpose, amount, and comments -> Save. Check that the **Expense Log** audit row includes the selected Mode and annual cell reference, the matching `Expences_<year>` month block contains all five values, and the resident Expenses page displays the entry only once.
 
 On the Manager home page, enable **Monthly Balance visibility** and reload the resident Expenses page. Confirm the Monthly Balance tab shows each month’s Cash in Hand value from the maintenance sheet, with received totals and recorded expenses for context. Disable the toggle and confirm the tab is hidden again.

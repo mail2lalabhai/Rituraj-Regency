@@ -24,7 +24,7 @@ const API = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;
 const MON = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
 const MONFULL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const EXPENSE_LOG_TAB = 'Expense Log';
-const EXPENSE_LOG_HEADERS = ['Submission ID', 'Recorded At (IST)', 'Expense Date', 'Year', 'Month', 'Paid By', 'Manager Email', 'Paid to/for', 'Amount', 'Comments', 'Annual Cell'];
+const EXPENSE_LOG_HEADERS = ['Submission ID', 'Recorded At (IST)', 'Expense Date', 'Year', 'Month', 'Paid By', 'Manager Email', 'Paid to/for', 'Mode', 'Amount', 'Comments', 'Annual Cell'];
 const PORTAL_SETTINGS_TAB = 'Portal Settings';
 const $ = id => document.getElementById(id);
 const app = $('app');
@@ -150,13 +150,20 @@ function parseExp2024(title, rows) {
 
 function expenseLogColumns(rows) {
   const hdr = (rows[0] || []).map(norm);
-  const columns = EXPENSE_LOG_HEADERS.slice(0, 10).map(norm);
-  if (columns.some((name, i) => hdr[i] !== name) ||
-      (hdr[10] !== undefined && hdr[10] !== norm(EXPENSE_LOG_HEADERS[10]))) {
-    throw new Error('The "' + EXPENSE_LOG_TAB + '" tab must have the expected headers in columns A:J, with "Annual Cell" in K1 for new entries.');
+  const prefix = EXPENSE_LOG_HEADERS.slice(0, 8).map(norm);
+  const hasMode = hdr[8] === 'mode' || hdr[8] === 'paymentmode';
+  const tailStart = hasMode ? 9 : 8;
+  const hasAnnualCell = hdr[tailStart + 2] === 'annualcell';
+  const tail = hasAnnualCell ? ['amount', 'comments', 'annualcell'] : ['amount', 'comments'];
+  if (prefix.some((name, i) => hdr[i] !== name) ||
+      tail.some((name, i) => hdr[tailStart + i] !== name) ||
+      hdr.length !== tailStart + tail.length) {
+    throw new Error('The "' + EXPENSE_LOG_TAB + '" tab must have headers in this order: Submission ID, Recorded At (IST), Expense Date, Year, Month, Paid By, Manager Email, Paid to/for, Mode (or Payment Mode), Amount, Comments, Annual Cell.');
   }
-  const result = Object.fromEntries(columns.map((name, i) => [name, i]));
-  if (hdr[10] === norm(EXPENSE_LOG_HEADERS[10])) result.annualcell = 10;
+  const result = Object.fromEntries(prefix.map((name, i) => [name, i]));
+  if (hasMode) result.mode = 8;
+  tail.forEach((name, i) => { result[name] = tailStart + i; });
+  if (!hasAnnualCell) delete result.annualcell;
   return result;
 }
 function parsePortalSettings(rows) {
@@ -180,7 +187,8 @@ function parseExpenseLog(rows) {
     const month = MONFULL.findIndex(m => m.toLowerCase() === monthName.toLowerCase());
     const paidBy = String(r[c.paidby] ?? '').trim(), email = String(r[c.manageremail] ?? '').trim();
     const name = String(r[c['paidto/for']] ?? '').trim(), amt = Number(r[c.amount]);
-    const comment = String(r[c.comments] ?? '').trim(), annualCell = c.annualcell === undefined ? '' : String(r[c.annualcell] ?? '').trim();
+    const mode = c.mode === undefined ? '' : String(r[c.mode] ?? '').trim();
+    const comment = String(r[c.comments] ?? '').trim(), annualCell = String(r[c.annualcell] ?? '').trim();
     const dm = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (!id || !recordedAt || !paidBy || !email || !name || !Number.isFinite(amt) || amt === 0 ||
         !Number.isInteger(year) || month < 0 || !dm) {
@@ -194,7 +202,7 @@ function parseExpenseLog(rows) {
     }
     if (ids.has(id)) throw new Error('The "' + EXPENSE_LOG_TAB + '" tab has a duplicate submission ID on row ' + rowNo + '.');
     ids.add(id);
-    records.push({ id, year, month, item: { name, amt, comment, paidBy }, annualCell });
+    records.push({ id, year, month, item: { name, amt, comment, paidBy, mode }, annualCell });
   });
   return records;
 }
@@ -229,7 +237,7 @@ async function load(need) {
   const log = need.includes('exp') && titles.includes(EXPENSE_LOG_TAB) ? [EXPENSE_LOG_TAB] : [];
   const want = yrs.concat(exps, log, titles.includes('Access') ? ['Access'] : []);
   if (need.includes('exp')) state.exp = {};
-  const q = want.map(t => 'ranges=' + encodeURIComponent(t === EXPENSE_LOG_TAB ? "'" + t + "'!A:K" : "'" + t + "'!A1:" + MAX_COLS + MAX_ROWS)).join('&');
+  const q = want.map(t => 'ranges=' + encodeURIComponent(t === EXPENSE_LOG_TAB ? "'" + t + "'!A:L" : "'" + t + "'!A1:" + MAX_COLS + MAX_ROWS)).join('&');
   const data = await api('/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&' + q);
   data.valueRanges.forEach((vr, i) => {
     const t = want[i], rows = vr.values || [];
