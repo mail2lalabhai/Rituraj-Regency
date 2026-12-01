@@ -84,7 +84,12 @@ function parseYear(title, rows) {
   }
   const received = totalRow ? Object.fromEntries(blocks.map(b =>
     [b.m, num(totalRow[b.rec]) + (b.tank === undefined ? 0 : num(totalRow[b.tank]))])) : null;
-  return { year: +title, flats, received };
+  const cashRow = rows.find(r => norm(r[1]) === 'cashinhand');
+  const cashInHand = cashRow ? Object.fromEntries(blocks.flatMap(b => {
+    const value = cashRow[b.rec];
+    return value === undefined || String(value).trim() === '' ? [] : [[b.m, num(value)]];
+  })) : null;
+  return { year: +title, flats, received, cashInHand };
 }
 
 /*EXP-PARSE-START*/

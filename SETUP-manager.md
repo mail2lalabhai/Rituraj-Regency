@@ -42,7 +42,7 @@ const CONTACTS_SHEET_ID = '...contacts sheet id...';
 Deploy the updated portal files: `index.html`, `expenses.html`, `manager.html`, `common.js`, and `share-pdf.js` (keep the existing font assets in the site).
 The portal navigation includes a Manager link, but manager functions still require Google sign-in with an account that has access to the maintenance sheet.
 After signing in, use **Record expense** to enter Paid By, date, payee/purpose, amount, and comments. Each save adds an audit row to **Expense Log** and a data row to the matching month in `Expences_<year>`; the resident page displays the annual-tab entry after reload. Use **Past receipts** to find timestamped payment rows and share their receipts. Only rows with a positive payment amount are offered; the historical pending balance is omitted because it is not stored in the Payments tab.
-On the Manager home page, use **Monthly Balance visibility** to show or hide a read-only Monthly Balance tab on the resident Expenses page. The summary starts at ₹0 in the first available year from 2025, carries the running balance month to month, uses each maintenance sheet's Total row for receipts (including separate Tank/Tenk totals), and sums the monthly annual-tab expenses. A negative closing balance is shown as an advance due to members.
+On the Manager home page, use **Monthly Balance visibility** to show or hide a read-only Monthly Balance tab on the resident Expenses page. The monthly cash-in-hand amount is read directly from each maintenance sheet's row labeled **Cash in Hand**. Received totals and recorded expenses are shown for context only and are not used to calculate that value. A negative amount is shown as an advance due to members.
 Open the manager page in Chrome or Safari (not inside WhatsApp).
 
 ## First test
@@ -51,4 +51,4 @@ Comments, a row appeared in Payments, and the flat's pending amount dropped.
 
 Then select **Record expense** -> enter Paid By, date, payee/purpose, amount, and comments -> Save. Check that the **Expense Log** audit row includes the annual cell reference, the matching `Expences_<year>` month block contains all five values, and the resident Expenses page displays the entry only once.
 
-On the Manager home page, enable **Monthly Balance visibility** and reload the resident Expenses page. Confirm the Monthly Balance tab shows each month’s opening balance, received total, expenses, and carried-forward closing balance. Disable the toggle and confirm the tab is hidden again.
+On the Manager home page, enable **Monthly Balance visibility** and reload the resident Expenses page. Confirm the Monthly Balance tab shows each month’s Cash in Hand value from the maintenance sheet, with received totals and recorded expenses for context. Disable the toggle and confirm the tab is hidden again.
