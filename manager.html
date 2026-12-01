@@ -7,7 +7,7 @@
 <title>Rituraj Regency – Manager</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=14">
 <style>
 .f{margin:10px 0}.f label{display:block}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
@@ -20,7 +20,7 @@ a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
 <main id="app"><div class="card">Loading…</div></main>
 <footer class="site-footer noprint"><a href="privacy-terms.html#privacy">Privacy Policy</a><a href="privacy-terms.html#terms">Terms of Service</a></footer>
 </div>
-<script src="common.js?v=17"></script>
+<script src="common.js?v=18"></script>
 <script>
 /* ===== MANAGER CONFIG – paste your two values ===== */
 const OAUTH_CLIENT_ID   = '767215235271-4urt2ac6ogl7b5i74ehalce7a4helk3n.apps.googleusercontent.com';
@@ -125,7 +125,7 @@ async function loadContacts() {
   (d.values || []).forEach(r => { const f = String(r[0] ?? '').trim(); if (!f || norm(f) === 'flat') return; contacts[f] = { ownerName: String(r[1] ?? '').trim(), owner: phone(r[2]), tenantName: String(r[3] ?? '').trim(), tenant: phone(r[4]) }; });
 }
 const contactsFor = flat => { const c = contacts && contacts[flat]; if (!c) return []; return [c.owner && { label: 'Owner', name: c.ownerName, num: c.owner }, c.tenant && { label: 'Tenant', name: c.tenantName, num: c.tenant }].filter(Boolean); };
-const btnLabel = (verb, c) => `${verb} ${c.label}${c.name ? ' (' + esc(c.name) + ')' : ''} …${c.num.slice(-4)}`;
+const btnLabel = (verb, c) => `${verb} ${c.label}${c.name ? ' (' + c.name + ')' : ''} …${c.num.slice(-4)}`;
 
 /* ---------- Screens ---------- */
 function signInScreen(msg) {
@@ -164,7 +164,7 @@ function mainUI() {
       <div class="two"><div class="f"><label class="mute" for="mMode">Mode</label><select id="mMode">${opts(Object.keys(MODES).map(k => [k, k]), 'UPI')}</select></div>
         <div class="f"><label class="mute" for="mDate">Date paid</label><input id="mDate" type="date" value="${isoDate(now)}"></div></div>
       <div class="f"><label class="mute" for="mNote">Note (shown publicly in the flat report)</label><input id="mNote" maxlength="80"></div>
-      <button class="btn main" id="mSave">Save payment</button> <button class="btn" id="rcptPdf" disabled aria-describedby="rcptPdfMsg">Share PDF Receipt</button>
+      <button class="btn main" id="mSave">Save payment</button> <button class="btn wa-button" id="rcptPdf" disabled aria-describedby="rcptPdfMsg">${waContent('Share PDF Receipt')}</button>
       <p id="rcptPdfMsg" class="mute" aria-live="polite">Save a payment to enable PDF receipt sharing.</p><p id="mMsg"></p></div>
     <div id="rcpt"></div><div id="stmt"></div><div id="balanceVisibility"></div>`;
   $('out').onclick = signOutManager;
@@ -424,7 +424,7 @@ function renderPastReceipts(records) {
   $('receiptResults').innerHTML = matches.length ? matches.map(({ record, index }) => `
     <div class="card"><b>${esc(record.receipt)}</b> · Flat ${esc(record.flat)} · ${inr(record.paid)} via ${esc(record.mode)}
       <div class="mute">Recorded ${esc(record.timestamp)} · Paid ${esc(record.dateTxt)} · ${esc(MONFULL[record.month])} ${record.year}</div>
-      <button class="btn" data-receipt-index="${index}">Share PDF Receipt</button>
+      <button class="btn wa-button" data-receipt-index="${index}">${waContent('Share PDF Receipt')}</button>
       <span class="mute" id="receiptStatus${index}" aria-live="polite"></span></div>`).join('')
     : '<div class="card mute">No matching payment receipts found.</div>';
   $('receiptResults').querySelectorAll('[data-receipt-index]').forEach(button => {
@@ -575,7 +575,7 @@ function rcptUI() {
   shareMsg.textContent = 'Payment saved. Share the PDF receipt here or send a WhatsApp text receipt below.';
   const cs = contactsFor(r.flat), text = receiptMsg(r);
   box.innerHTML = `<div class="card"><b>Receipt ${esc(r.receipt)}</b> <span class="mute">Flat ${esc(r.flat)} · ${inr(r.paid)} · ${MONFULL[r.month]} ${r.year}</span>
-    <div style="margin-top:8px">${cs.length ? cs.map(c => `<a class="btn" target="_blank" rel="noopener" href="${wa(c.num, text)}">${btnLabel('WhatsApp text receipt to', c)}</a>`).join('') : `<span class="mute">${contacts ? 'No mobile number found for this flat in RR Contacts.' : 'RR Contacts is not connected' + (state.contactsErr ? ' (' + esc(state.contactsErr) + ')' : '') + '.'}</span> <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Open WhatsApp text receipt without a number</a>`}</div></div>`;
+    <div style="margin-top:8px">${cs.length ? cs.map(c => `<a class="btn wa-button" target="_blank" rel="noopener" href="${wa(c.num, text)}">${waContent(btnLabel('WhatsApp text receipt to', c))}</a>`).join('') : `<span class="mute">${contacts ? 'No mobile number found for this flat in RR Contacts.' : 'RR Contacts is not connected' + (state.contactsErr ? ' (' + esc(state.contactsErr) + ')' : '') + '.'}</span> <a class="btn wa-button" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">${waContent('Open WhatsApp text receipt without a number')}</a>`}</div></div>`;
 }
 async function shareReceiptPdf() {
   const btn = $('rcptPdf'), msg = $('rcptPdfMsg'), label = 'Share PDF Receipt';
@@ -583,7 +583,7 @@ async function shareReceiptPdf() {
   btn.disabled = true; msg.className = 'mute'; msg.textContent = '';
   try {
     if (!window.rrShareReceiptPdf) {
-      btn.textContent = 'Preparing PDF…';
+      setWaContent(btn, 'Preparing PDF…');
       await loadShareLib();
       msg.textContent = 'PDF ready. Tap “Share PDF Receipt” again to choose WhatsApp or another app.';
       return;
@@ -594,7 +594,7 @@ async function shareReceiptPdf() {
     msg.className = e && e.name === 'AbortError' ? 'mute' : 'err';
     msg.textContent = e && e.name === 'AbortError' ? 'Sharing cancelled.' : 'Could not share the PDF receipt: ' + ((e && e.message) || e);
   } finally {
-    btn.disabled = false; btn.textContent = label;
+    btn.disabled = false; setWaContent(btn, label);
   }
 }
 
@@ -630,8 +630,8 @@ async function prepLink() {
   const text = `Rituraj Regency – maintenance statement, Flat ${flat} (${yrs}): ${link}\nPending now: ${dEn}\n\nऋतुराज रीजेंसी – फ्लैट ${flat} का रखरखाव विवरण (${yrs}): ${link}\nबकाया: ${dHi}`;
   const cs = contactsFor(flat);
   $('stOut').innerHTML = `<p class="ok-msg">PDF ready.</p><p class="mute" style="word-break:break-all">${esc(link)}</p>` +
-    (cs.length ? cs.map(c => `<a class="btn main" target="_blank" rel="noopener" href="${wa(c.num, text)}">${btnLabel('WhatsApp statement to', c)}</a>`).join('') : '') +
-    `<a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Open WhatsApp (choose contact)</a>`;
+    (cs.length ? cs.map(c => `<a class="btn main wa-button" target="_blank" rel="noopener" href="${wa(c.num, text)}">${waContent(btnLabel('WhatsApp statement to', c))}</a>`).join('') : '') +
+    `<a class="btn wa-button" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">${waContent('Open WhatsApp (choose contact)')}</a>`;
 }
 async function shareFile() {
   const { d } = stmtData();
