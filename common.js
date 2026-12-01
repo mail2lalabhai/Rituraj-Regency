@@ -58,7 +58,7 @@ function parseYear(title, rows) {
   starts.forEach((s, i) => {
     if (/water/i.test(grp[s.c] || '')) return;           // water blocks are empty in the sheet; skipped
     const end = i + 1 < starts.length ? starts[i + 1].c : (dueCol > 0 ? dueCol : sub.length + 4);
-    const b = { m: s.m };
+    const b = { m: s.m, start: s.c, end };
     for (let c = s.c; c < end; c++) {
       const l = norm(sub[c]), g = norm(grp[c]);
       if (l === 'olddue') b.old = c; else if (l === 'old+current') b.oc = c;
@@ -86,7 +86,7 @@ function parseYear(title, rows) {
     [b.m, num(totalRow[b.rec]) + (b.tank === undefined ? 0 : num(totalRow[b.tank]))])) : null;
   const cashRow = rows.find(r => norm(r[1]) === 'cashinhand');
   const cashInHand = cashRow ? Object.fromEntries(blocks.flatMap(b => {
-    const value = cashRow[b.rec];
+    const value = cashRow.slice(b.start, b.end).find(v => v !== undefined && String(v).trim() !== '');
     return value === undefined || String(value).trim() === '' ? [] : [[b.m, num(value)]];
   })) : null;
   return { year: +title, flats, received, cashInHand };
