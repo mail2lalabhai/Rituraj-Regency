@@ -20,10 +20,16 @@
 /* ---------- Expenses: month-wise, year by year ---------- */
 let activeExpensesTab = 'expenses';
 function expensesTabBar() {
+  if (!state.monthlyBalanceVisible) return '';
   return `<div class="card noprint"><div class="tabs" role="tablist" aria-label="Expense reports">
     <button class="btn ${activeExpensesTab === 'expenses' ? 'main' : ''}" id="expensesTab" role="tab" aria-selected="${activeExpensesTab === 'expenses'}">Expenses</button>
     ${state.monthlyBalanceVisible ? `<button class="btn ${activeExpensesTab === 'balance' ? 'main' : ''}" id="balanceTab" role="tab" aria-selected="${activeExpensesTab === 'balance'}">Monthly Balance</button>` : ''}
   </div></div>`;
+}
+function monthlyBalanceSettingNotice() {
+  return state.monthlyBalanceError
+    ? '<div class="card err">Monthly Balance is unavailable because its manager setting could not be read. The expense report is still available; please ask a manager to check Portal Settings.</div>'
+    : '';
 }
 function bindExpensesTabs() {
   if ($('expensesTab')) $('expensesTab').onclick = () => { activeExpensesTab = 'expenses'; expView(); };
@@ -61,7 +67,7 @@ function monthlyBalanceHtml() {
 }
 function expView() {
   const ys = Object.keys(state.exp).map(Number).filter(y => Object.values(state.exp[y].months).some(m => m.items.length)).sort();
-  if (!ys.length && !state.monthlyBalanceVisible) { app.innerHTML = '<div class="card">No expense records found.</div>'; return; }
+  if (!ys.length && !state.monthlyBalanceVisible) { app.innerHTML = monthlyBalanceSettingNotice() + '<div class="card">No expense records found.</div>'; return; }
   if (state.monthlyBalanceVisible && activeExpensesTab === 'balance') {
     app.innerHTML = expensesTabBar() + monthlyBalanceHtml();
     bindExpensesTabs();
@@ -69,7 +75,7 @@ function expView() {
     return;
   }
   if (!ys.length) {
-    app.innerHTML = expensesTabBar() + '<div class="card">No expense records found.</div>';
+    app.innerHTML = expensesTabBar() + monthlyBalanceSettingNotice() + '<div class="card">No expense records found.</div>';
     bindExpensesTabs();
     return;
   }
@@ -100,7 +106,7 @@ function expView() {
         ${catRows.map(([c, v]) => `<tr><td>${esc(c)}</td><td>${fm(v)}</td></tr>`).join('')}
         <tr><th>Year total</th><th>${fm(yt)}</th></tr></tbody></table></section>${blocks.join('')}`;
   }).join('');
-  app.innerHTML = expensesTabBar() + `<div class="pr"><h1>Rituraj Regency – Expenses Statement</h1><div>Years: ${chosen.join(', ') || 'none'} · Printed ${new Date().toLocaleDateString('en-IN')}</div></div>
+  app.innerHTML = expensesTabBar() + monthlyBalanceSettingNotice() + `<div class="pr"><h1>Rituraj Regency – Expenses Statement</h1><div>Years: ${chosen.join(', ') || 'none'} · Printed ${new Date().toLocaleDateString('en-IN')}</div></div>
     <div class="card noprint"><b>Select years to view or print</b>
       <div class="tabs" role="group" aria-label="Years">${ys.map(y => `<label class="yb"><input type="checkbox" data-y="${y}" ${sel.has(y) ? 'checked' : ''}> ${y}</label>`).join('')}
         <button class="btn" id="eall">${chosen.length === ys.length ? 'Clear all' : 'Select all'}</button>
