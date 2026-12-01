@@ -38,7 +38,7 @@ const norm = v => String(v ?? '').toLowerCase().replace(/[\s.]/g, '');
 const sha = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
 const hashPin = (flat, pin) => sha('rr|' + flat + '|' + pin);
 
-const state = { years: {}, access: {}, accessOk: false, sel: null, exp: {}, expSel: null, monthlyBalanceVisible: false };
+const state = { years: {}, access: {}, accessOk: false, sel: null, exp: {}, expSel: null, monthlyBalanceVisible: false, monthlyBalanceError: '' };
 
 async function api(path) {
   const r = await fetch(API + path + (path.includes('?') ? '&' : '?') + 'key=' + API_KEY);
@@ -158,7 +158,7 @@ function parsePortalSettings(rows) {
   if (norm(rows[0] && rows[0][0]) !== 'setting' || norm(rows[0] && rows[0][1]) !== 'value' ||
       norm(rows[1] && rows[1][0]) !== 'showmonthlybalance' ||
       !['true', 'false'].includes(norm(rows[1] && rows[1][1]))) {
-    throw new Error('The "' + PORTAL_SETTINGS_TAB + '" tab must have Setting / Value headers and a Show Monthly Balance value of TRUE or FALSE.');
+    throw new Error('Expected A1=Setting, B1=Value, A2=Show Monthly Balance, and B2=TRUE or FALSE in "' + PORTAL_SETTINGS_TAB + '".');
   }
   return norm(rows[1][1]) === 'true';
 }
@@ -199,9 +199,14 @@ async function load(need) {
   const meta = await api('?fields=sheets.properties.title');
   const titles = meta.sheets.map(s => s.properties.title);
   state.monthlyBalanceVisible = false;
+  state.monthlyBalanceError = '';
   if (need.includes('exp') && titles.includes(PORTAL_SETTINGS_TAB)) {
-    const settings = await api('/values/' + encodeURIComponent("'" + PORTAL_SETTINGS_TAB + "'!A1:B2") + '?valueRenderOption=UNFORMATTED_VALUE');
-    state.monthlyBalanceVisible = parsePortalSettings(settings.values || []);
+    try {
+      const settings = await api('/values/' + encodeURIComponent("'" + PORTAL_SETTINGS_TAB + "'!A1:B2") + '?valueRenderOption=UNFORMATTED_VALUE');
+      state.monthlyBalanceVisible = parsePortalSettings(settings.values || []);
+    } catch (e) {
+      state.monthlyBalanceError = e.message;
+    }
   }
   const allYears = titles.filter(t => /^20\d\d$/.test(t)).sort();
   const balanceYear = new Date(Date.now() + 19800000).getUTCFullYear();
