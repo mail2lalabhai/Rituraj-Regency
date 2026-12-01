@@ -6,7 +6,7 @@
 <title>Rituraj Regency – Expenses</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <div class="wrap">
@@ -102,7 +102,7 @@ function expView() {
     grand += yt;
     const catRows = Object.entries(cats).sort((a, b) => b[1] - a[1]);
     return `<h2 style="margin-top:18px">${y}</h2>
-      <section class="mo card scroll"><b>${y} by category</b><table><thead><tr><th>Category</th><th>Amount</th></tr></thead><tbody>
+      <section class="mo card scroll"><b>${y} by category</b><table class="category-table"><thead><tr><th>Category</th><th>Amount</th></tr></thead><tbody>
         ${catRows.map(([c, v]) => `<tr><td>${esc(c)}</td><td data-label="Amount">${fm(v)}</td></tr>`).join('')}
         <tr class="summary"><th>Year total</th><th>${fm(yt)}</th></tr></tbody></table></section>${blocks.join('')}`;
   }).join('');
