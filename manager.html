@@ -20,7 +20,7 @@ a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
 <main id="app"><div class="card">Loading…</div></main>
 <footer class="site-footer noprint"><a href="privacy-terms.html#privacy">Privacy Policy</a><a href="privacy-terms.html#terms">Terms of Service</a></footer>
 </div>
-<script src="common.js?v=11"></script>
+<script src="common.js?v=12"></script>
 <script>
 /* ===== MANAGER CONFIG – paste your two values ===== */
 const OAUTH_CLIENT_ID   = '767215235271-4urt2ac6ogl7b5i74ehalce7a4helk3n.apps.googleusercontent.com';
@@ -46,7 +46,7 @@ const wa = (num, text) => 'https://wa.me/' + num + '?text=' + encodeURIComponent
 
 /* ---------- Google sign-in ---------- */
 const auth = { token: null, exp: 0, email: '', name: '', given: '' };
-let tokenClient = null, waiter = null, contacts = null, lastSaved = null, seen = 0, paymentRows = [], paymentRowsReady = false;
+let tokenClient = null, waiter = null, contacts = null, lastSaved = null, seen = 0, paymentRows = [], paymentRowsReady = false, pendingExpenseId = null;
 function gsiReady() { tokenClient = google.accounts.oauth2.initTokenClient({ client_id: OAUTH_CLIENT_ID, scope: SCOPES, callback: onToken }); }
 async function onToken(r) {
   if (r.error) { waiter && waiter.no(new Error(r.error)); return; }
@@ -113,6 +113,7 @@ function signOutManager() {
 }
 function showManagerPage() {
   if (location.hash === '#receipts') pastReceiptsUI();
+  else if (location.hash === '#record-expense') expenseUI();
   else mainUI();
 }
 function mainUI() {
@@ -121,7 +122,7 @@ function mainUI() {
   const now = istNow(), currentMonth = now.getUTCMonth(), cy = wy.includes(now.getUTCFullYear()) ? now.getUTCFullYear() : wy[wy.length - 1];
   const opts = (arr, sel) => arr.map(([v, t]) => `<option value="${v}" ${String(v) === String(sel) ? 'selected' : ''}>${esc(t)}</option>`).join('');
   app.innerHTML = `
-    <div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="index.html">Maintenance</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#receipts">Past receipts</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
+    <div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="index.html">Maintenance</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#record-expense">Record expense</a> <a class="btn" href="#receipts">Past receipts</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
     <div class="card"><b>Record a payment</b>
       <div class="f"><label class="mute" for="mFlat">Flat</label><select id="mFlat">${opts(flatKeys().map(f => [f, f]), '')}</select></div>
       <div class="two"><div class="f"><label class="mute" for="mYear">Year</label><select id="mYear">${opts(wy.map(y => [y, y]), cy)}</select></div>
@@ -143,6 +144,67 @@ function mainUI() {
   $('rcptPdf').onclick = shareReceiptPdf;
   rcptUI();
   info(); stmtUI();
+}
+function expenseUI() {
+  const now = istNow(), configured = state.titles.includes(EXPENSE_LOG_TAB);
+  app.innerHTML = `<div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="#payment">Record payment</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#receipts">Past receipts</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
+    <div class="card"><b>Record an expense</b>
+      ${configured ? `<div class="f"><label class="mute" for="expenseDate">Date paid</label><input id="expenseDate" type="date" value="${isoDate(now)}"></div>
+        <div class="f"><label class="mute" for="expenseName">Paid to / for</label><input id="expenseName" maxlength="120" autocomplete="off"></div>
+        <div class="f"><label class="mute" for="expenseAmount">Amount (₹)</label><input id="expenseAmount" type="number" inputmode="decimal" step="any"><span class="mute">Enter a negative amount for a credit or refund.</span></div>
+        <div class="f"><label class="mute" for="expenseComment">Comments</label><input id="expenseComment" maxlength="200" autocomplete="off"></div>
+        <p class="mute">Paid By is recorded from your signed-in account. Entries are shown on the resident Expenses page. The portal appends records, but sheet editors can still edit rows directly in Google Sheets.</p>
+        <button class="btn main" id="expenseSave">Save expense</button><p id="expenseMsg" aria-live="polite"></p>` :
+        `<p class="err">The "${esc(EXPENSE_LOG_TAB)}" tab is missing. The sheet owner must create it with the headers listed in SETUP-manager.md before expenses can be recorded.</p>`}
+    </div>`;
+  $('out').onclick = signOutManager;
+  if (configured) $('expenseSave').onclick = saveExpense;
+}
+function newExpenseSubmissionId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function loadExpenseLogRows() {
+  const d = await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + EXPENSE_LOG_TAB + "'!A:J") + '?valueRenderOption=UNFORMATTED_VALUE');
+  const rows = d.values || [];
+  expenseLogColumns(rows);
+  parseExpenseLog(rows);
+  return rows;
+}
+async function saveExpense() {
+  const btn = $('expenseSave'), msg = $('expenseMsg'), date = $('expenseDate').value;
+  const name = $('expenseName').value.trim(), amount = Number($('expenseAmount').value), comment = $('expenseComment').value.trim();
+  const fail = text => { msg.className = 'err'; msg.textContent = text; };
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !name || $('expenseAmount').value === '' ||
+      !Number.isFinite(amount) || amount === 0) return fail('Enter a valid date, paid-to/for description, and non-zero amount.');
+  if (!auth.email) return fail('Could not identify the signed-in manager. Sign out and sign in again before saving.');
+  if (!state.titles.includes(EXPENSE_LOG_TAB)) return fail('The "' + EXPENSE_LOG_TAB + '" tab is missing. Ask the sheet owner to set it up.');
+  const [year, monthNum] = date.split('-').map(Number), month = monthNum - 1;
+  const validDate = new Date(Date.UTC(year, month, Number(date.slice(8, 10))));
+  if (validDate.getUTCFullYear() !== year || validDate.getUTCMonth() !== month || validDate.getUTCDate() !== Number(date.slice(8, 10))) {
+    return fail('Enter a valid expense date.');
+  }
+  pendingExpenseId = pendingExpenseId || newExpenseSubmissionId();
+  const id = pendingExpenseId;
+  btn.disabled = true; msg.className = 'mute'; msg.textContent = 'Checking the expense log…';
+  try {
+    const rows = await loadExpenseLogRows();
+    if (rows.slice(1).some(r => String(r[0] ?? '').trim() === id)) {
+      msg.className = 'ok-msg'; msg.textContent = 'This submission was already recorded; no duplicate row was added.';
+    } else {
+      const now = istNow();
+      await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + EXPENSE_LOG_TAB + "'!A:J") + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ values: [[id, stampTxt(now), date, year, MONFULL[month], auth.name || auth.email, auth.email, name, amount, comment]] })
+      });
+      msg.className = 'ok-msg'; msg.textContent = 'Expense saved. It will appear on the resident Expenses page after the page is reloaded.';
+    }
+    $('expenseName').value = ''; $('expenseAmount').value = ''; $('expenseComment').value = '';
+    pendingExpenseId = null;
+  } catch (e) {
+    fail('Could not confirm the expense save: ' + e.message + ' If the request may have completed, retry here; the submission ID will be checked to avoid a duplicate.');
+  } finally { btn.disabled = false; }
 }
 function parsePaymentTimestamp(value) {
   const parts = String(value ?? '').trim().match(/^(\d{1,2})-([A-Za-z]{3})-(\d{2})\s+(\d{1,2}):(\d{2})$/);
@@ -223,7 +285,7 @@ async function sharePastReceipt(record, button) {
   } finally { button.disabled = false; }
 }
 async function pastReceiptsUI() {
-  app.innerHTML = `<div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="index.html">Maintenance</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#payment">Record payment</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
+  app.innerHTML = `<div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="index.html">Maintenance</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#payment">Record payment</a> <a class="btn" href="#record-expense">Record expense</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
     <div class="card"><b>Past payment receipts</b>
       <p class="mute">Past receipt PDFs show the current sheet balance, not the balance on the original payment date. Negative balances are shown as advances.</p>
       <label class="mute" for="receiptSearch">Search by flat, receipt number or timestamp</label><input id="receiptSearch" type="search" autocomplete="off">
@@ -436,7 +498,9 @@ async function setupView() {
       const fl = Object.values(state.years[y].flats), r1 = Math.min(...fl.map(f => f.row)) + 1, r2 = Math.max(...fl.map(f => f.row)) + 1;
       const first = fl[0].months, cols = [...new Set(first.flatMap(x => [x.rc, x.cc]).filter(c => c !== undefined))].sort((a, b) => a - b);
       return `<div class="card"><b>${y}</b><p><code>${cols.map(c => colName(c) + r1 + ':' + colName(c) + r2).join(', ')}</code></p></div>`;
-    }).join('') + '<p class="mute">Also protect every other tab (owner only) except "' + PAYMENTS_TAB + '", which managers must be able to edit.</p>';
+    }).join('') +
+    `<div class="card"><b>${EXPENSE_LOG_TAB}</b><p class="mute">Create this tab with the exact A:J headers from SETUP-manager.md. Keep it unprotected so managers can append expense records. This is append-only through the portal, not tamper-proof: sheet editors can also change rows directly.</p></div>` +
+    '<p class="mute">Also protect every other tab (owner only) except "' + PAYMENTS_TAB + '" and "' + EXPENSE_LOG_TAB + '", which managers must be able to edit.</p>';
 }
 
 if (location.hash === '#setup') setupView().catch(e => { app.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; });
