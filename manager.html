@@ -7,7 +7,7 @@
 <title>Rituraj Regency – Manager</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 <style>
 .f{margin:10px 0}.f label{display:block}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
@@ -20,7 +20,7 @@ a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
 <main id="app"><div class="card">Loading…</div></main>
 <footer class="site-footer noprint"><a href="privacy-terms.html#privacy">Privacy Policy</a><a href="privacy-terms.html#terms">Terms of Service</a></footer>
 </div>
-<script src="common.js?v=16"></script>
+<script src="common.js?v=17"></script>
 <script>
 /* ===== MANAGER CONFIG – paste your two values ===== */
 const OAUTH_CLIENT_ID   = '767215235271-4urt2ac6ogl7b5i74ehalce7a4helk3n.apps.googleusercontent.com';
@@ -164,7 +164,7 @@ function mainUI() {
       <div class="two"><div class="f"><label class="mute" for="mMode">Mode</label><select id="mMode">${opts(Object.keys(MODES).map(k => [k, k]), 'UPI')}</select></div>
         <div class="f"><label class="mute" for="mDate">Date paid</label><input id="mDate" type="date" value="${isoDate(now)}"></div></div>
       <div class="f"><label class="mute" for="mNote">Note (shown publicly in the flat report)</label><input id="mNote" maxlength="80"></div>
-      <button class="btn main" id="mSave">Save payment</button> <button class="btn" id="rcptPdf" disabled aria-describedby="rcptPdfMsg">Share PDF receipt</button>
+      <button class="btn main" id="mSave">Save payment</button> <button class="btn" id="rcptPdf" disabled aria-describedby="rcptPdfMsg">Share PDF Receipt</button>
       <p id="rcptPdfMsg" class="mute" aria-live="polite">Save a payment to enable PDF receipt sharing.</p><p id="mMsg"></p></div>
     <div id="rcpt"></div><div id="stmt"></div><div id="balanceVisibility"></div>`;
   $('out').onclick = signOutManager;
@@ -182,12 +182,13 @@ function expenseUI() {
   const now = istNow(), configured = state.titles.includes(EXPENSE_LOG_TAB);
   app.innerHTML = `<div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="#payment">Record payment</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#receipts">Past receipts</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
     <div class="card"><b>Record an expense</b>
-      ${configured ? `<div class="f"><label class="mute" for="expenseDate">Date paid</label><input id="expenseDate" type="date" value="${isoDate(now)}"></div>
-        <div class="f"><label class="mute" for="expensePaidBy">Paid By</label><input id="expensePaidBy" maxlength="80" autocomplete="off"></div>
+      ${configured ? `<div class="two"><div class="f"><label class="mute" for="expenseDate">Date paid</label><input id="expenseDate" type="date" value="${isoDate(now)}"></div>
+        <div class="f"><label class="mute" for="expenseMode">Payment mode</label><select id="expenseMode">${Object.keys(MODES).map(k => `<option value="${esc(k)}" ${k === 'UPI' ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div></div>
+        <div class="f"><label class="mute" for="expensePaidBy">Name - Paid by</label><input id="expensePaidBy" maxlength="80" autocomplete="off"></div>
         <div class="f"><label class="mute" for="expenseName">Paid to / for</label><input id="expenseName" maxlength="120" autocomplete="off"></div>
         <div class="f"><label class="mute" for="expenseAmount">Amount (₹)</label><input id="expenseAmount" type="number" inputmode="decimal" step="any"><span class="mute">Enter a negative amount for a credit or refund.</span></div>
         <div class="f"><label class="mute" for="expenseComment">Comments</label><input id="expenseComment" maxlength="200" autocomplete="off"></div>
-        <p class="mute">Each entry is recorded in Expense Log and in the matching month of Expences_YEAR. The resident Expenses page reads the annual tab. The payer is recorded in the sheet but not shown on the resident page.</p>
+        <p class="mute">Each expense, including its payment mode, is recorded in Expense Log. The expense item is also added to the matching month of Expences_YEAR, which the resident Expenses page reads.</p>
         <button class="btn main" id="expenseSave">Save expense</button><p id="expenseMsg" aria-live="polite"></p>` :
         `<p class="err">The "${esc(EXPENSE_LOG_TAB)}" tab is missing. The sheet owner must create it with the headers listed in SETUP-manager.md before expenses can be recorded.</p>`}
     </div>`;
@@ -203,11 +204,12 @@ async function loadExpenseWriteData(year) {
   if (!state.titles.includes(EXPENSE_LOG_TAB)) throw new Error('The "' + EXPENSE_LOG_TAB + '" tab is missing.');
   const tab = state.titles.find(t => t.toLowerCase() === 'expences_' + year);
   if (!tab) throw new Error('The "Expences_' + year + '" tab is missing.');
-  const ranges = ["'" + EXPENSE_LOG_TAB + "'!A:K", "'" + tab + "'!A1:CZ" + EXPENSE_MAX_ROWS];
+  const ranges = ["'" + EXPENSE_LOG_TAB + "'!A:L", "'" + tab + "'!A1:CZ" + EXPENSE_MAX_ROWS];
   const query = ranges.map(range => 'ranges=' + encodeURIComponent(range)).join('&');
   const d = await tapi(S + SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&' + query);
   const logRows = d.valueRanges[0].values || [], logColumns = expenseLogColumns(logRows);
-  if (logColumns.annualcell === undefined) throw new Error('Add "Annual Cell" to column K of the "' + EXPENSE_LOG_TAB + '" header row.');
+  if (logColumns.mode === undefined) throw new Error('Add a "Mode" or "Payment Mode" column immediately after "Paid to/for" in the "' + EXPENSE_LOG_TAB + '" header row.');
+  if (logColumns.annualcell === undefined) throw new Error('Add an "Annual Cell" column after "Comments" in the "' + EXPENSE_LOG_TAB + '" header row.');
   parseExpenseLog(logRows);
   const expenseRows = d.valueRanges[1].values || [], parsed = parseExp(tab, expenseRows);
   return { tab, logRows, logColumns, expenseRows, parsed };
@@ -222,6 +224,22 @@ function expenseRowValues(parsed, month, rows, rowIndex, entry) {
     if (raw !== undefined && raw !== '' && Number.isFinite(value)) serial = Math.max(serial, value);
   }
   return [serial + 1, entry.paidBy, entry.name, entry.amount, entry.comment];
+}
+function expenseLogRowValues(columns, entry, recordedAt, annualCell) {
+  const values = new Array(columns.annualcell + 1).fill('');
+  values[columns.submissionid] = entry.id;
+  values[columns['recordedat(ist)']] = recordedAt;
+  values[columns.expensedate] = entry.date;
+  values[columns.year] = entry.year;
+  values[columns.month] = MONFULL[entry.month];
+  values[columns.paidby] = entry.paidBy;
+  values[columns.manageremail] = entry.email;
+  values[columns['paidto/for']] = entry.name;
+  values[columns.mode] = entry.mode;
+  values[columns.amount] = entry.amount;
+  values[columns.comments] = entry.comment;
+  values[columns.annualcell] = annualCell;
+  return values;
 }
 function expenseWritePlan(tab, parsed, rows, month, entry) {
   const block = parsed.months[month], c = block && block.columns;
@@ -274,8 +292,8 @@ async function updateExpenseCell(range, values) {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values: [values] })
   });
 }
-async function updateExpenseLogCell(rowNo, range) {
-  await updateExpenseCell("'" + EXPENSE_LOG_TAB + "'!K" + rowNo, [range]);
+async function updateExpenseLogCell(rowNo, range, columns) {
+  await updateExpenseCell("'" + EXPENSE_LOG_TAB + "'!" + colName(columns.annualcell) + rowNo, [range]);
 }
 async function ensureAnnualExpense(data, month, entry, logRowNo, savedRange) {
   let active = data, range = savedRange, rowIndex;
@@ -283,7 +301,7 @@ async function ensureAnnualExpense(data, month, entry, logRowNo, savedRange) {
   else {
     const plan = expenseWritePlan(active.tab, active.parsed, active.expenseRows, month, entry);
     range = plan.range; rowIndex = plan.rowIndex;
-    await updateExpenseLogCell(logRowNo, range);
+    await updateExpenseLogCell(logRowNo, range, active.logColumns);
   }
   let current = await readExpenseCell(range);
   if (expenseRowMatches(current, entry)) return;
@@ -292,7 +310,7 @@ async function ensureAnnualExpense(data, month, entry, logRowNo, savedRange) {
     const plan = expenseWritePlan(active.tab, active.parsed, active.expenseRows, month, entry);
     if (plan.range === range) throw new Error('The designated annual expense cell is occupied by different data. Ask the sheet owner to resolve the conflict.');
     range = plan.range; rowIndex = plan.rowIndex;
-    await updateExpenseLogCell(logRowNo, range);
+    await updateExpenseLogCell(logRowNo, range, active.logColumns);
     current = await readExpenseCell(range);
     if (expenseRowMatches(current, entry)) return;
     if (!expenseRowBlank(current)) throw new Error('A different expense was added at the next available row. Retry after checking the sheet.');
@@ -303,10 +321,11 @@ async function ensureAnnualExpense(data, month, entry, logRowNo, savedRange) {
 async function saveExpense() {
   const btn = $('expenseSave'), msg = $('expenseMsg'), date = $('expenseDate').value;
   const paidBy = $('expensePaidBy').value.trim(), name = $('expenseName').value.trim();
-  const amount = Number($('expenseAmount').value), comment = $('expenseComment').value.trim();
+  const mode = $('expenseMode').value, amount = Number($('expenseAmount').value), comment = $('expenseComment').value.trim();
   const fail = text => { msg.className = 'err'; msg.textContent = text; };
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !paidBy || !name || $('expenseAmount').value === '' ||
-      !Number.isFinite(amount) || amount === 0) return fail('Enter Paid By, a valid date, paid-to/for description, and a non-zero amount.');
+      !Number.isFinite(amount) || amount === 0) return fail('Enter Name - Paid by, a valid date, paid-to/for description, and a non-zero amount.');
+  if (!Object.keys(MODES).includes(mode)) return fail('Select a valid payment mode.');
   if (!auth.email) return fail('Could not identify the signed-in manager. Sign out and sign in again before saving.');
   if (!state.titles.includes(EXPENSE_LOG_TAB)) return fail('The "' + EXPENSE_LOG_TAB + '" tab is missing. Ask the sheet owner to set it up.');
   const [year, monthNum] = date.split('-').map(Number), month = monthNum - 1;
@@ -316,30 +335,32 @@ async function saveExpense() {
     return fail('Enter a valid expense date.');
   }
   pendingExpenseId = pendingExpenseId || newExpenseSubmissionId();
-  const id = pendingExpenseId, entry = { id, date, year, month, paidBy, email: auth.email, name, amount, comment };
+  const id = pendingExpenseId, entry = { id, date, year, month, paidBy, email: auth.email, name, mode, amount, comment };
   btn.disabled = true; msg.className = 'mute'; msg.textContent = 'Checking the expense log and annual sheet…';
   try {
     let data = await loadExpenseWriteData(year);
-    const logIndex = data.logRows.findIndex((r, i) => i > 0 && String(r[0] ?? '').trim() === id);
+    const c = data.logColumns;
+    const logIndex = data.logRows.findIndex((r, i) => i > 0 && String(r[c.submissionid] ?? '').trim() === id);
     if (logIndex >= 0) {
-      const row = data.logRows[logIndex], rowMatches = String(row[2] ?? '').trim() === date &&
-        Number(row[3]) === year && String(row[4] ?? '').trim() === MONFULL[month] &&
-        String(row[5] ?? '').trim() === paidBy && String(row[6] ?? '').trim() === auth.email &&
-        String(row[7] ?? '').trim() === name && Number(row[8]) === amount &&
-        String(row[9] ?? '').trim() === comment;
+      const row = data.logRows[logIndex], rowMatches = String(row[c.expensedate] ?? '').trim() === date &&
+        Number(row[c.year]) === year && String(row[c.month] ?? '').trim() === MONFULL[month] &&
+        String(row[c.paidby] ?? '').trim() === paidBy && String(row[c.manageremail] ?? '').trim() === auth.email &&
+        String(row[c['paidto/for']] ?? '').trim() === name && String(row[c.mode] ?? '').trim() === mode &&
+        Number(row[c.amount]) === amount && String(row[c.comments] ?? '').trim() === comment;
       if (!rowMatches) throw new Error('This retry ID is already recorded with different details. Do not change the form while a save is being retried.');
-      await ensureAnnualExpense(data, month, entry, logIndex + 1, String(row[data.logColumns.annualcell] ?? '').trim());
+      await ensureAnnualExpense(data, month, entry, logIndex + 1, String(row[c.annualcell] ?? '').trim());
       msg.className = 'ok-msg'; msg.textContent = 'This expense was already recorded in Expense Log and the annual tab.';
     } else {
       const plan = expenseWritePlan(data.tab, data.parsed, data.expenseRows, month, entry), now = istNow();
-      const result = await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + EXPENSE_LOG_TAB + "'!A:K") + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', {
+      const endColumn = colName(c.annualcell);
+      const result = await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + EXPENSE_LOG_TAB + "'!A:" + endColumn) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ values: [[id, stampTxt(now), date, year, MONFULL[month], paidBy, auth.email, name, amount, comment, plan.range]] })
+        body: JSON.stringify({ values: [expenseLogRowValues(c, entry, stampTxt(now), plan.range)] })
       });
-      let logRowNo = Number(String(result.updates && result.updates.updatedRange || '').match(/!A(\d+):K\d+$/i)?.[1]);
+      let logRowNo = Number(String(result.updates && result.updates.updatedRange || '').match(/!A(\d+):[A-Z]+\d+$/i)?.[1]);
       if (!Number.isInteger(logRowNo) || logRowNo < 2) {
         data = await loadExpenseWriteData(year);
-        const index = data.logRows.findIndex((r, i) => i > 0 && String(r[0] ?? '').trim() === id);
+        const index = data.logRows.findIndex((r, i) => i > 0 && String(r[data.logColumns.submissionid] ?? '').trim() === id);
         if (index < 0) throw new Error('The audit row could not be located after saving; retry to finish this entry.');
         logRowNo = index + 1;
       }
@@ -347,7 +368,9 @@ async function saveExpense() {
       msg.className = 'ok-msg'; msg.textContent = 'Saved to Expense Log and Expences_' + year + '. Reload the resident Expenses page to see it.';
     }
     $('expensePaidBy').value = ''; $('expenseName').value = ''; $('expenseAmount').value = ''; $('expenseComment').value = '';
+    $('expenseMode').value = 'UPI';
     pendingExpenseId = null;
+    window.alert('Expense saved successfully.');
   } catch (e) {
     fail('Could not finish saving the expense: ' + e.message + ' Keep the form unchanged and retry; the audit ID will be checked to avoid a duplicate.');
   } finally { btn.disabled = false; }
@@ -401,7 +424,7 @@ function renderPastReceipts(records) {
   $('receiptResults').innerHTML = matches.length ? matches.map(({ record, index }) => `
     <div class="card"><b>${esc(record.receipt)}</b> · Flat ${esc(record.flat)} · ${inr(record.paid)} via ${esc(record.mode)}
       <div class="mute">Recorded ${esc(record.timestamp)} · Paid ${esc(record.dateTxt)} · ${esc(MONFULL[record.month])} ${record.year}</div>
-      <button class="btn" data-receipt-index="${index}">Share PDF receipt</button>
+      <button class="btn" data-receipt-index="${index}">Share PDF Receipt</button>
       <span class="mute" id="receiptStatus${index}" aria-live="polite"></span></div>`).join('')
     : '<div class="card mute">No matching payment receipts found.</div>';
   $('receiptResults').querySelectorAll('[data-receipt-index]').forEach(button => {
@@ -531,6 +554,9 @@ async function save() {
     $('mAmt').value = ''; $('mNote').value = '';
     msg.className = 'ok-msg'; msg.textContent = 'Saved. ' + (auditError ? '⚠ Could not confirm the audit row in the "' + PAYMENTS_TAB + '" tab: ' + auditError : '');
     rcptUI();
+    window.alert(lastSaved.paid > 0
+      ? 'Payment recorded successfully. You can share the receipt using "Share PDF Receipt".'
+      : 'Payment recorded successfully. No receipt is available because no additional payment was received.');
   } catch (e) { fail('Could not save: ' + e.message + (/403/.test(e.message) ? ' (this account may not be allowed to edit that cell)' : '')); }
 }
 
@@ -552,14 +578,14 @@ function rcptUI() {
     <div style="margin-top:8px">${cs.length ? cs.map(c => `<a class="btn" target="_blank" rel="noopener" href="${wa(c.num, text)}">${btnLabel('WhatsApp text receipt to', c)}</a>`).join('') : `<span class="mute">${contacts ? 'No mobile number found for this flat in RR Contacts.' : 'RR Contacts is not connected' + (state.contactsErr ? ' (' + esc(state.contactsErr) + ')' : '') + '.'}</span> <a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Open WhatsApp text receipt without a number</a>`}</div></div>`;
 }
 async function shareReceiptPdf() {
-  const btn = $('rcptPdf'), msg = $('rcptPdfMsg'), label = 'Share PDF receipt';
+  const btn = $('rcptPdf'), msg = $('rcptPdfMsg'), label = 'Share PDF Receipt';
   if (!lastSaved || lastSaved.paid <= 0) return;
   btn.disabled = true; msg.className = 'mute'; msg.textContent = '';
   try {
     if (!window.rrShareReceiptPdf) {
       btn.textContent = 'Preparing PDF…';
       await loadShareLib();
-      msg.textContent = 'PDF ready. Tap “Share PDF receipt” again to choose WhatsApp or another app.';
+      msg.textContent = 'PDF ready. Tap “Share PDF Receipt” again to choose WhatsApp or another app.';
       return;
     }
     await window.rrShareReceiptPdf(lastSaved);
@@ -646,7 +672,7 @@ async function setupView() {
       return `<div class="card"><b>${y}</b><p><code>${cols.map(c => colName(c) + r1 + ':' + colName(c) + r2).join(', ')}</code></p></div>`;
     }).join('') +
     `<div class="card"><b>Annual expense tabs</b><p class="mute">For each Expences_YYYY tab from 2025 onward, protect the sheet owner-only except for B2:BI1000. The portal uses the first blank row below each month header and does not overwrite populated rows.</p><p class="mute">Managers can also manually edit cells inside the writable area. Keep the same month-block layout when adding future-year tabs.</p></div>` +
-    `<div class="card"><b>${EXPENSE_LOG_TAB}</b><p class="mute">Create or update this tab with the A:K headers from SETUP-manager.md. Keep it unprotected so managers can append audit entries. The portal writes the annual cell reference in column K.</p></div>` +
+    `<div class="card"><b>${EXPENSE_LOG_TAB}</b><p class="mute">Create or update this tab with the A:L headers from SETUP-manager.md. Keep it unprotected so managers can append audit entries. The portal writes the annual cell reference in column L.</p></div>` +
     `<div class="card"><b>${PORTAL_SETTINGS_TAB}</b><p class="mute">Create this tab with Setting / Value headers in A1:B1, "Show Monthly Balance" in A2, and FALSE in B2. Protect the sheet owner-only except for B2 so managers can control visibility from the Manager page.</p></div>` +
     '<p class="mute">Protect every other tab (owner only), including historical expense tabs not used for manager entry. Leave "' + PAYMENTS_TAB + '" and "' + EXPENSE_LOG_TAB + '" unprotected; allow managers to edit B2 in "' + PORTAL_SETTINGS_TAB + '".</p>';
 }

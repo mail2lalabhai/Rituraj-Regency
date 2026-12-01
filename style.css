@@ -48,6 +48,8 @@ code{background:var(--bg);padding:1px 5px;border-radius:4px;word-break:break-all
   tbody td:first-child{grid-column:1/-1;font-weight:700}
   tbody td.c{grid-column:1/-1}
   .mo table tbody td.c{grid-column:auto}
+  .mo table tbody td.empty-note{display:none}
+  .mo table tbody td.empty-note + td[data-label="Amount"]{grid-column:2}
   table.category-table{display:block}
   table.category-table thead{display:block}
   table.category-table thead tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 12px}
