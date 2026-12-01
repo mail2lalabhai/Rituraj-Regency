@@ -28,6 +28,9 @@ const EXPENSE_LOG_HEADERS = ['Submission ID', 'Recorded At (IST)', 'Expense Date
 const PORTAL_SETTINGS_TAB = 'Portal Settings';
 const $ = id => document.getElementById(id);
 const app = $('app');
+const waIcon = '<svg class="wa-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#25D366" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2z"/><path fill="#fff" d="M16.4 13.6c-.2-.1-1.2-.6-1.4-.7s-.3-.1-.5.1l-.7.8c-.1.2-.3.2-.5.1-.2-.1-.9-.3-1.7-1-.6-.5-1-1.1-1.1-1.3-.1-.2 0-.3.1-.4l.3-.3c.1-.1.1-.2.2-.4.1-.1 0-.3 0-.4-.1-.1-.5-1.2-.7-1.6-.2-.4-.4-.3-.5-.3h-.4c-.1 0-.4.1-.6.3-.2.2-.8.8-.8 1.8s.8 2.1.9 2.2c.1.1 1.5 2.3 3.7 3.2.5.2.9.4 1.2.5.5.1 1 .1 1.3.1.4-.1 1.2-.5 1.4-1 .2-.5.2-.9.1-1-.1-.1-.2-.2-.4-.3z"/></svg>';
+const waContent = label => `${waIcon}<span>${esc(label)}</span>`;
+const setWaContent = (button, label) => { button.classList.add('wa-button'); button.innerHTML = waContent(label); };
 function setNav(active) {
   $('nav').innerHTML = `<a href="index.html" ${active === 'maint' ? 'aria-current="page"' : ''}>Maintenance</a><a href="expenses.html" ${active === 'exp' ? 'aria-current="page"' : ''}>Expenses</a><a href="manager.html" ${active === 'manager' ? 'aria-current="page"' : ''}>Manager</a>`;
 }

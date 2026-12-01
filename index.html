@@ -6,7 +6,7 @@
 <title>Rituraj Regency – Maintenance</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
 <div class="wrap">
@@ -15,7 +15,7 @@
 <main id="app"><div class="card">Loading…</div></main>
 <footer class="site-footer noprint"><a href="privacy-terms.html#privacy">Privacy Policy</a><a href="privacy-terms.html#terms">Terms of Service</a></footer>
 </div>
-<script src="common.js?v=17"></script>
+<script src="common.js?v=18"></script>
 <script>
 /* ---------- Home ---------- */
 function home() {
@@ -51,10 +51,10 @@ function report(flat) {
     const rows = f.months.filter(x => x.billed || x.rec || x.tank || x.comment);
     const tR = rows.reduce((s, x) => s + x.rec + x.tank, 0), tB = rows.reduce((s, x) => s + x.billed, 0);
     gB += tB; gP += tR;
-    return `<section class="yr card scroll"><h2>${y}${f.name ? ' · ' + esc(f.name) : ''}</h2>${rows.length ? `<table><thead><tr><th>Month</th><th>Old due</th><th>Current month</th><th>Paid</th><th>Pending</th><th>Note</th></tr></thead><tbody>
+    return `<section class="yr card scroll"><h2>${y}${f.name ? ' · ' + esc(f.name) : ''}</h2>${rows.length ? `<table class="flat-report-table"><thead><tr><th>Month</th><th>Old due</th><th>Current month</th><th>Paid</th><th>Pending</th><th>Note</th></tr></thead><tbody>
       ${rows.map(x => `<tr><td>${MONFULL[x.m].slice(0, 3)} ${y}</td><td data-label="Old due">${inr(x.old)}${x.old < 0 ? ' Cr' : ''}</td><td data-label="Current month">${inr(x.billed)}</td>
         <td data-label="Paid">${inr(x.rec + x.tank)}</td><td data-label="Pending" class="${x.bal > 0 ? 'due' : 'ok'}">${x.bal < 0 ? inr(x.bal) + ' Cr' : inr(x.bal)}${x.mismatch !== undefined ? ` <span class="flag" title="Previous month closed at ${inr(x.mismatch)}, but this month opens differently.">⚠</span>` : ''}</td>
-        <td data-label="Note" class="c">${x.tank ? 'Incl. special tank levy. ' : ''}${esc(x.comment)}</td></tr>`).join('')}
+        <td${x.tank || x.comment ? ' data-label="Note"' : ''} class="c${x.tank || x.comment ? '' : ' empty-note'}">${x.tank ? 'Incl. special tank levy. ' : ''}${esc(x.comment)}</td></tr>`).join('')}
       <tr class="summary"><th>Year total</th><th></th><th>${inr(tB)}</th><th>${inr(tR)}</th><th></th><th></th></tr></tbody></table>`
       : '<p class="mute">No bills or payments recorded for this year yet.</p>'}</section>`;
   }).join('');
@@ -68,7 +68,7 @@ function report(flat) {
       <div class="tabs" role="group" aria-label="Years">${ys.map(y => `<label class="yb"><input type="checkbox" data-y="${y}" ${sel.has(y) ? 'checked' : ''}> ${y}</label>`).join('')}
         <button class="btn" id="all">${chosen.length === ys.length ? 'Clear all' : 'Select all'}</button>
         <button class="btn main" id="prt" ${chosen.length ? '' : 'disabled'}>Print / Save PDF</button>
-        <button class="btn" id="shr" ${chosen.length ? '' : 'disabled'}>Share on WhatsApp</button></div></div>
+        <button class="btn wa-button" id="shr" ${chosen.length ? '' : 'disabled'}>${waContent('Share on WhatsApp')}</button></div></div>
     ${sections || '<div class="card mute">Select at least one year.</div>'}
     ${chosen.length > 1 ? `<div class="card"><b>Selected years: billed ${inr(gB)} · paid ${inr(gP)}</b></div>` : ''}
     <p class="mute">Cr = credit (paid in advance). ⚠ means the opening balance does not match the previous month's closing balance; ask the committee to check.</p>`;
@@ -78,11 +78,11 @@ function report(flat) {
   $('shr').onclick = async () => {
     const b = $('shr');
     try {
-      if (!window.rrSharePdf) { b.disabled = true; b.textContent = 'Preparing…'; await loadShareLib(); b.disabled = false; b.textContent = 'Tap again to share'; return; }
+      if (!window.rrSharePdf) { b.disabled = true; setWaContent(b, 'Preparing…'); await loadShareLib(); b.disabled = false; setWaContent(b, 'Tap again to share'); return; }
       await window.rrSharePdf({ flat, name: top.name, due, years: reportData(flat, chosen) });
-      b.textContent = 'Share on WhatsApp';
+      setWaContent(b, 'Share on WhatsApp');
     } catch (e) {
-      b.disabled = false; b.textContent = 'Share on WhatsApp';
+      b.disabled = false; setWaContent(b, 'Share on WhatsApp');
       if (!e || e.name !== 'AbortError') alert('Could not share the PDF: ' + ((e && e.message) || e));
     }
   };

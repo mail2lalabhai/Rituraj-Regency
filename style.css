@@ -25,6 +25,8 @@ input[type=checkbox]{width:auto;padding:0;accent-color:var(--brand)}
 .yb{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:20px;padding:4px 14px;cursor:pointer}
 .btn{border:1px solid var(--brand);background:none;border-radius:8px;padding:6px 14px;cursor:pointer}
 .btn.main{background:var(--brand);color:var(--bg)}
+.btn.wa-button{display:inline-flex;align-items:center;gap:7px}
+.wa-icon{width:18px;height:18px;flex:none}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%;min-width:560px;font-variant-numeric:tabular-nums}
 th,td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -47,6 +49,15 @@ code{background:var(--bg);padding:1px 5px;border-radius:4px;word-break:break-all
   tbody td{display:block;min-width:0;padding:4px;border:0;text-align:left;white-space:normal;overflow-wrap:anywhere}
   tbody td:first-child{grid-column:1/-1;font-weight:700}
   tbody td.c{grid-column:1/-1}
+  .flat-report-table tbody tr:not(.summary) td:first-child{grid-column:1/-1;grid-row:1}
+  .flat-report-table tbody tr:not(.summary) td[data-label="Old due"]{grid-column:1;grid-row:2}
+  .flat-report-table tbody tr:not(.summary) td[data-label="Current month"]{grid-column:2;grid-row:2}
+  .flat-report-table tbody tr:not(.summary) td[data-label="Paid"]{grid-column:1;grid-row:3}
+  .flat-report-table tbody tr:not(.summary) td[data-label="Pending"]{grid-column:2;grid-row:3}
+  .flat-report-table tbody tr:not(.summary) td.c:not(.empty-note){grid-column:1/-1;grid-row:4}
+  .flat-report-table tbody tr:not(.summary) td[data-label="Current month"],
+  .flat-report-table tbody tr:not(.summary) td[data-label="Pending"]{text-align:right}
+  .flat-report-table tbody td.empty-note{display:none}
   .mo table tbody td.c{grid-column:auto}
   .mo table:not(.category-table) tbody tr:not(.summary) td:first-child{grid-column:1;grid-row:1}
   .mo table:not(.category-table) tbody tr:not(.summary) td.c:not(.empty-note){grid-column:1/-1;grid-row:2}
