@@ -6,7 +6,7 @@
 <title>Rituraj Regency – Expenses</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <div class="wrap">
@@ -95,7 +95,7 @@ function expView() {
       const t = d.items.reduce((s, x) => s + x.amt, 0); yt += t;
       d.items.forEach(x => { const c = catOf(x.name); cats[c] = (cats[c] || 0) + x.amt; });
       const bad = d.sheetTotal !== null && Math.abs(d.sheetTotal - t) > 0.5;
-      blocks.push(`<section class="mo card scroll"><h2>${MONFULL[m]} ${y}</h2><table><thead><tr><th>Item</th><th>Note</th><th>Amount</th></tr></thead><tbody>
+      blocks.push(`<section class="mo card scroll"><h2>${MONFULL[m]} ${y}</h2><table class="expense-items-table"><thead><tr><th>Category</th><th>Note</th><th>Amount</th></tr></thead><tbody>
         ${d.items.map(x => `<tr><td>${esc(x.name)}${special(x.name) ? '<span class="tag">special</span>' : ''}</td><td${x.comment ? ' data-label="Note"' : ''} class="c${x.comment ? '' : ' empty-note'}">${esc(x.comment)}</td><td data-label="Amount">${fm(x.amt)}</td></tr>`).join('')}
         <tr class="summary"><th>Month total</th><th></th><th>${fm(t)}${bad ? ` <span class="flag" title="The sheet's own total for this month is ${inr(d.sheetTotal)}; the items add up to ${inr(t)}.">⚠</span>` : ''}</th></tr></tbody></table></section>`);
     }
