@@ -6,7 +6,7 @@
 <title>Rituraj Regency – Expenses</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <div class="wrap">
@@ -60,7 +60,7 @@ function monthlyBalanceHtml() {
     <div class="card"><h2>Monthly Society Balance</h2>
       <p class="mute">Cash in hand is read directly from each maintenance sheet’s Cash in Hand row. Received totals and recorded expenses are shown for context; they are not used to calculate this value.</p>
       <div class="scroll"><table><thead><tr><th>Month</th><th>Received</th><th>Expenses</th><th>Cash in hand (sheet)</th></tr></thead><tbody>
-        ${rows.map(r => `<tr><td>${MONFULL[r.month]} ${r.year}</td><td>${money(r.received)}</td><td>${money(r.expenses)}</td><td><b>${money(r.cashInHand)}</b><br><span class="${r.cashInHand < 0 ? 'due' : 'ok'}">${status(r.cashInHand)}</span></td></tr>`).join('')}
+        ${rows.map(r => `<tr><td>${MONFULL[r.month]} ${r.year}</td><td data-label="Received">${money(r.received)}</td><td data-label="Expenses">${money(r.expenses)}</td><td data-label="Cash in hand (sheet)"><b>${money(r.cashInHand)}</b><br><span class="${r.cashInHand < 0 ? 'due' : 'ok'}">${status(r.cashInHand)}</span></td></tr>`).join('')}
       </tbody></table></div>
       <p class="mute">Positive values indicate funds available with the society; negative values indicate an advance due to members.</p>
       <button class="btn noprint" id="balancePrint">Print / Save PDF</button></div>`;
@@ -96,15 +96,15 @@ function expView() {
       d.items.forEach(x => { const c = catOf(x.name); cats[c] = (cats[c] || 0) + x.amt; });
       const bad = d.sheetTotal !== null && Math.abs(d.sheetTotal - t) > 0.5;
       blocks.push(`<section class="mo card scroll"><h2>${MONFULL[m]} ${y}</h2><table><thead><tr><th>Item</th><th>Note</th><th>Amount</th></tr></thead><tbody>
-        ${d.items.map(x => `<tr><td>${esc(x.name)}${special(x.name) ? '<span class="tag">special</span>' : ''}</td><td class="c">${esc(x.comment)}</td><td>${fm(x.amt)}</td></tr>`).join('')}
-        <tr><th>Month total</th><th></th><th>${fm(t)}${bad ? ` <span class="flag" title="The sheet's own total for this month is ${inr(d.sheetTotal)}; the items add up to ${inr(t)}.">⚠</span>` : ''}</th></tr></tbody></table></section>`);
+        ${d.items.map(x => `<tr><td>${esc(x.name)}${special(x.name) ? '<span class="tag">special</span>' : ''}</td><td data-label="Note" class="c">${esc(x.comment)}</td><td data-label="Amount">${fm(x.amt)}</td></tr>`).join('')}
+        <tr class="summary"><th>Month total</th><th></th><th>${fm(t)}${bad ? ` <span class="flag" title="The sheet's own total for this month is ${inr(d.sheetTotal)}; the items add up to ${inr(t)}.">⚠</span>` : ''}</th></tr></tbody></table></section>`);
     }
     grand += yt;
     const catRows = Object.entries(cats).sort((a, b) => b[1] - a[1]);
     return `<h2 style="margin-top:18px">${y}</h2>
       <section class="mo card scroll"><b>${y} by category</b><table><thead><tr><th>Category</th><th>Amount</th></tr></thead><tbody>
-        ${catRows.map(([c, v]) => `<tr><td>${esc(c)}</td><td>${fm(v)}</td></tr>`).join('')}
-        <tr><th>Year total</th><th>${fm(yt)}</th></tr></tbody></table></section>${blocks.join('')}`;
+        ${catRows.map(([c, v]) => `<tr><td>${esc(c)}</td><td data-label="Amount">${fm(v)}</td></tr>`).join('')}
+        <tr class="summary"><th>Year total</th><th>${fm(yt)}</th></tr></tbody></table></section>${blocks.join('')}`;
   }).join('');
   app.innerHTML = expensesTabBar() + monthlyBalanceSettingNotice() + `<div class="pr"><h1>Rituraj Regency – Expenses Statement</h1><div>Years: ${chosen.join(', ') || 'none'} · Printed ${new Date().toLocaleDateString('en-IN')}</div></div>
     <div class="card noprint"><b>Select years to view or print</b>
