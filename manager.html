@@ -27,7 +27,7 @@ const OAUTH_CLIENT_ID   = '767215235271-4urt2ac6ogl7b5i74ehalce7a4helk3n.apps.go
 const CONTACTS_SHEET_ID = '14T_ZDs9u9CEuOpUTh7wlMDizjzh63uZsVj78mVZU0bQ';
 const WRITE_FROM_YEAR = 2026;           // earlier year tabs are read-only here
 const PAYMENTS_TAB = 'Payments', CONTACTS_TAB = 'Contacts', DRIVE_FOLDER = 'RR Statements';
-const EXPENSE_APPEND_START_ROW = 24, EXPENSE_MAX_ROWS = 1000;
+const EXPENSE_MAX_ROWS = 1000;
 /* ================================================== */
 const SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile';
 const MHI = ['जनवरी','फ़रवरी','मार्च','अप्रैल','मई','जून','जुलाई','अगस्त','सितंबर','अक्टूबर','नवंबर','दिसंबर'];
@@ -183,7 +183,9 @@ async function loadExpenseWriteData(year) {
 function expenseRowValues(parsed, month, rows, rowIndex, entry) {
   const c = parsed.months[month].columns;
   let serial = 0;
-  for (let ri = c.dataStart; ri < rowIndex; ri++) {
+  const limit = Math.min(c.totalRow === null ? rows.length : c.totalRow, EXPENSE_MAX_ROWS);
+  for (let ri = c.dataStart; ri < limit; ri++) {
+    if (ri === rowIndex) continue;
     const raw = rows[ri] && rows[ri][c.sr], value = Number(raw);
     if (raw !== undefined && raw !== '' && Number.isFinite(value)) serial = Math.max(serial, value);
   }
@@ -198,7 +200,7 @@ function expenseWritePlan(tab, parsed, rows, month, entry) {
       c.amount !== c.start + 3 || c.comment !== c.start + 4) {
     throw new Error('The column layout in "' + tab + '" is not the supported five-column month block.');
   }
-  const firstWritable = EXPENSE_APPEND_START_ROW - 1, limit = Math.min(c.totalRow === null ? rows.length : c.totalRow, EXPENSE_MAX_ROWS);
+  const firstWritable = c.dataStart, limit = Math.min(c.totalRow === null ? rows.length : c.totalRow, EXPENSE_MAX_ROWS);
   let rowIndex = -1;
   for (let ri = firstWritable; ri < limit; ri++) {
     const row = rows[ri] || [];
@@ -223,7 +225,7 @@ function expenseRangeRow(range, tab, parsed, month) {
   if (!c || !match || match[1] !== tab || match[2] !== colName(c.start) || match[4] !== colName(c.end - 1) ||
       match[3] !== match[5]) throw new Error('The audit log contains an invalid annual cell reference.');
   const rowIndex = Number(match[3]) - 1;
-  if (rowIndex < EXPENSE_APPEND_START_ROW - 1 || rowIndex >= EXPENSE_MAX_ROWS ||
+  if (rowIndex < c.dataStart || rowIndex >= EXPENSE_MAX_ROWS ||
       (c.totalRow !== null && rowIndex >= c.totalRow)) throw new Error('The audit log points outside the writable area in "' + tab + '".');
   return rowIndex;
 }
@@ -611,7 +613,7 @@ async function setupView() {
       const first = fl[0].months, cols = [...new Set(first.flatMap(x => [x.rc, x.cc]).filter(c => c !== undefined))].sort((a, b) => a - b);
       return `<div class="card"><b>${y}</b><p><code>${cols.map(c => colName(c) + r1 + ':' + colName(c) + r2).join(', ')}</code></p></div>`;
     }).join('') +
-    `<div class="card"><b>Annual expense tabs</b><p class="mute">For each Expences_YYYY tab from 2025 onward, protect the sheet owner-only except for B24:BI1000. The portal adds rows only in this writable area; rows above 24 remain protected.</p><p class="mute">Managers can also manually edit cells inside the writable area. If a new year sheet has historical entries beyond row 23, the owner must adjust the protected range and EXPENSE_APPEND_START_ROW together.</p></div>` +
+    `<div class="card"><b>Annual expense tabs</b><p class="mute">For each Expences_YYYY tab from 2025 onward, protect the sheet owner-only except for B2:BI1000. The portal uses the first blank row below each month header and does not overwrite populated rows.</p><p class="mute">Managers can also manually edit cells inside the writable area. Keep the same month-block layout when adding future-year tabs.</p></div>` +
     `<div class="card"><b>${EXPENSE_LOG_TAB}</b><p class="mute">Create or update this tab with the A:K headers from SETUP-manager.md. Keep it unprotected so managers can append audit entries. The portal writes the annual cell reference in column K.</p></div>` +
     '<p class="mute">Protect every other tab (owner only), including historical expense tabs not used for manager entry. Leave "' + PAYMENTS_TAB + '" and "' + EXPENSE_LOG_TAB + '" unprotected.</p>';
 }

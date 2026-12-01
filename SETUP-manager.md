@@ -20,7 +20,7 @@
    open `manager.html#setup` on your site. It lists, for each year tab from 2026, the Received and Comments ranges.
    For each year tab: Data → Protect sheets and ranges → Add a sheet → pick the tab → Set permissions →
    Restrict who can edit: Only you → tick **Except certain cells** → add the listed ranges.
-   For each `Expences_<year>` tab from 2025 onward, protect the sheet owner-only and add **B24:BI1000** as the exception so managers can write new expenses while rows above 24 remain protected. Keep rows 24 onward free of historical data; the writable range also lets managers edit records already in that range. When adding a future `Expences_YYYY` tab, use the same month-block layout and protection. If its historical rows extend beyond row 23, coordinate the append start row in `manager.html` with the protected range before enabling manager writes.
+   For each `Expences_<year>` tab from 2025 onward, protect the sheet owner-only and add **B2:BI1000** as the exception. The portal searches from the first data row below each month header and writes to the first blank row, leaving populated rows untouched. Managers can also manually edit any cells in the exception range. When adding a future `Expences_YYYY` tab, use the same month-block layout and protection.
    Protect every other tab (older years, alternate/historical expense tabs, Access, Main_*) with Only you.
    Leave **Payments** and **Expense Log** unprotected.
    When you add a new year tab, repeat this for it (duplicating last year's tab usually keeps the protection).
