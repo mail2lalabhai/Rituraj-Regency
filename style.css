@@ -107,4 +107,7 @@ code{background:var(--bg);padding:1px 5px;border-radius:4px;word-break:break-all
   th,td{padding:4px 6px;white-space:normal}
   .yr,.mo{break-inside:avoid;margin-bottom:16px}
   .total{font-size:1.4rem}
+  .home-lists .grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+  .home-lists .chip{appearance:none;width:100%;padding:4px;border:1px solid #999;border-radius:4px;background:#fff;color:#000;text-align:left;break-inside:avoid}
+  .home-lists .chip span,.home-lists .chip small{color:#000}
 }
