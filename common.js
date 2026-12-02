@@ -1,6 +1,6 @@
 
 /* ===== CONFIG – edit these lines ===== */
-const SHEET_ID = '1HX1XBchu2cVcqgWlBM_5dat9_UAnPmwelTi_FroWO9s';
+const SHEET_ID = '1kxkmBtF8P0JKE-ctl1lATdnSwieqT5xsckPjWfXKfW0';
 const API_KEY  = 'AIzaSyDoz4N54mx1SU7m0TZHsbxlzF5YkgNhA9c';
 const REQUIRE_PIN = true;      // flats without a PIN row in the "Access" tab are blocked
 const EXCLUDE_FROM_TOTAL = ['211', '503'];   // flats left out of the home-page total and list (reports still open from the dropdown)
