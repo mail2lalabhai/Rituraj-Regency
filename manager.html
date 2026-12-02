@@ -705,7 +705,7 @@ function rcptUI() {
   shareMsg.textContent = 'Payment saved. Share the PDF receipt here or send a WhatsApp text receipt below.';
   const cs = contactsFor(r.flat), text = receiptMsg(r);
   box.innerHTML = `<div class="card"><b>Receipt ${esc(r.receipt)}</b> <span class="mute">Flat ${esc(r.flat)} · ${inr(r.paid)} · ${MONFULL[r.month]} ${r.year}</span>
-    <div style="margin-top:8px">${cs.length ? cs.map(c => `<a class="btn wa-button" target="_blank" rel="noopener" href="${wa(c.num, text)}">${waContent(btnLabel('WhatsApp text receipt to', c))}</a>`).join('') : `<span class="mute">${contacts ? 'No mobile number found for this flat in RR Contacts.' : 'RR Contacts is not connected' + (state.contactsErr ? ' (' + esc(state.contactsErr) + ')' : '') + '.'}</span> <a class="btn wa-button" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">${waContent('Open WhatsApp text receipt without a number')}</a>`}</div></div>`;
+    <div style="margin-top:8px">${cs.length ? cs.map(c => `<a class="btn wa-button" target="_blank" rel="noopener" href="${wa(c.num, text)}">${waContent(btnLabel('WhatsApp text receipt to', c))}</a>`).join('') : `<span class="mute">${contacts ? 'No mobile number on file for this flat in RR Contacts.' : 'RR Contacts is not connected' + (state.contactsErr ? ' (' + esc(state.contactsErr) + ')' : '') + '.'}</span> <a class="btn wa-button" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">${waContent('Open WhatsApp text receipt without a number')}</a>`}</div></div>`;
 }
 async function shareReceiptPdf() {
   const btn = $('rcptPdf'), msg = $('rcptPdfMsg'), label = 'Share PDF Receipt';
