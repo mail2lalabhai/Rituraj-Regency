@@ -25,6 +25,7 @@ a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
 /* ===== MANAGER CONFIG – paste your two values ===== */
 const OAUTH_CLIENT_ID   = '767215235271-4urt2ac6ogl7b5i74ehalce7a4helk3n.apps.googleusercontent.com';
 const CONTACTS_SHEET_ID = '14T_ZDs9u9CEuOpUTh7wlMDizjzh63uZsVj78mVZU0bQ';
+const VACANCY_SHEET_ID = SHEET_ID;
 const WRITE_FROM_YEAR = 2026;           // earlier year tabs are read-only here
 const PAYMENTS_TAB = 'Payments', CONTACTS_TAB = 'Contacts', DRIVE_FOLDER = 'RR Statements';
 const EXPENSE_MAX_ROWS = 1000;
@@ -78,6 +79,55 @@ async function loadData() {
   const d = await tapi(S + SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&' + q);
   state.years = {};
   d.valueRanges.forEach((vr, i) => { const y = parseYear(yrs[i], vr.values || []); if (y) state.years[y.year] = y; });
+}
+function vacancyFlag(value, cell) {
+  if (value === true || norm(value) === 'true') return true;
+  if (value === false || value == null || String(value).trim() === '' || norm(value) === 'false') return false;
+  throw new Error('Expected a TRUE/FALSE checkbox value in ' + cell + '.');
+}
+function parseVacancyYear(year, tab, rows) {
+  const headerRow = rows.findIndex(row => ['flatno', 'flatnumber'].includes(norm(row[1])));
+  if (headerRow < 0) throw new Error('Could not find the "Flat No." header in "' + tab + '".');
+  const headers = rows[headerRow], flatCol = headers.findIndex(value => ['flatno', 'flatnumber'].includes(norm(value)));
+  const namedCol = headers.findIndex(value => norm(value) === 'name');
+  const nameCol = namedCol >= 0 ? namedCol : flatCol - 1;
+  const monthCols = {};
+  headers.forEach((value, col) => {
+    const month = MON.indexOf(norm(value).slice(0, 3));
+    if (month >= 0) monthCols[month] = col;
+  });
+  if (Object.keys(monthCols).length !== 12) throw new Error('The "' + tab + '" tracker must include Jan through Dec columns.');
+  const flats = {};
+  for (let ri = headerRow + 1; ri < rows.length; ri++) {
+    const row = rows[ri], flat = String(row[flatCol] ?? '').trim();
+    if (!flat) continue;
+    if (flats[flat]) throw new Error('Flat ' + flat + ' appears more than once in "' + tab + '".');
+    const vacant = {};
+    Object.entries(monthCols).forEach(([month, col]) => {
+      const cell = "'" + tab + "'!" + colName(col) + (ri + 1);
+      vacant[month] = vacancyFlag(row[col], cell);
+    });
+    flats[flat] = { row: ri + 1, name: nameCol < 0 ? '' : String(row[nameCol] ?? '').trim(), vacant };
+  }
+  if (!Object.keys(flats).length) throw new Error('No flat rows were found in "' + tab + '".');
+  return { year, tab, flats, monthCols };
+}
+async function loadVacancyData() {
+  const meta = await tapi(S + VACANCY_SHEET_ID + '?fields=sheets.properties.title');
+  const tabs = meta.sheets.map(sheet => sheet.properties.title)
+    .map(title => ({ title, match: title.match(/^Vacancy_(20\d\d)$/i) }))
+    .filter(sheet => sheet.match && Number(sheet.match[1]) >= WRITE_FROM_YEAR)
+    .sort((a, b) => Number(a.match[1]) - Number(b.match[1]));
+  if (!tabs.length) throw new Error('No Vacancy_YEAR tabs from ' + WRITE_FROM_YEAR + ' onward were found in the vacancy workbook.');
+  const ranges = tabs.map(({ title }) => "'" + title + "'!A1:O200");
+  const query = ranges.map(range => 'ranges=' + encodeURIComponent(range)).join('&');
+  const data = await tapi(S + VACANCY_SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&' + query);
+  state.vacancyYears = {};
+  data.valueRanges.forEach((range, index) => {
+    const year = Number(tabs[index].match[1]);
+    const parsed = parseVacancyYear(year, tabs[index].title, range.values || []);
+    state.vacancyYears[year] = parsed;
+  });
 }
 async function loadPortalSettings() {
   const d = await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + PORTAL_SETTINGS_TAB + "'!A1:B2") + '?valueRenderOption=UNFORMATTED_VALUE');
@@ -146,7 +196,83 @@ function signOutManager() {
 function showManagerPage() {
   if (location.hash === '#receipts') pastReceiptsUI();
   else if (location.hash === '#record-expense') expenseUI();
+  else if (location.hash === '#vacancy') vacancyUI();
   else mainUI();
+}
+async function vacancyUI() {
+  app.innerHTML = '<div class="card">Loading vacancy trackers…</div>';
+  try {
+    await loadVacancyData();
+    const years = Object.keys(state.vacancyYears).map(Number).sort((a, b) => a - b);
+    const currentYear = istNow().getUTCFullYear();
+    const selectedYear = years.includes(currentYear) ? currentYear : years[years.length - 1];
+    const yearOptions = years.map(year => `<option value="${year}" ${year === selectedYear ? 'selected' : ''}>${year}</option>`).join('');
+    app.innerHTML = `<div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="#payment">Record payment</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#receipts">Past receipts</a> <a class="btn" href="#">Manager home</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
+      <div class="card"><b>Update vacancy status</b>
+        <p class="mute">Set this flat's status for one month. The spreadsheet uses this checkbox to calculate the vacant-flat charge (currently ₹500); this page does not edit the charge or maintenance formulas.</p>
+        <p class="mute">Saving requires your manager account to have Editor access to the vacancy tracker workbook.</p>
+        <div class="two"><div class="f"><label class="mute" for="vacancyYear">Year</label><select id="vacancyYear">${yearOptions}</select></div>
+          <div class="f"><label class="mute" for="vacancyMonth">Month</label><select id="vacancyMonth">${MONFULL.map((month, i) => `<option value="${i}">${month}</option>`).join('')}</select></div></div>
+        <div class="f"><label class="mute" for="vacancyFlat">Flat</label><select id="vacancyFlat"></select></div>
+        <div id="vacancyInfo" class="mute"></div>
+        <label class="f"><input id="vacancyCheck" type="checkbox"> Vacant for this month (applies the vacant-flat charge)</label>
+        <button class="btn main" id="vacancySave">Save vacancy status</button><p id="vacancyMsg" aria-live="polite"></p>
+      </div>`;
+    $('out').onclick = signOutManager;
+    const updateFlats = preferred => {
+      const year = +$('vacancyYear').value, flats = state.vacancyYears[year].flats;
+      const keys = Object.keys(flats).sort((a, b) => (parseInt(a) || 9999) - (parseInt(b) || 9999) || a.localeCompare(b));
+      $('vacancyFlat').innerHTML = '<option value="">Select flat</option>' +
+        keys.map(flat => `<option value="${esc(flat)}" ${flat === preferred ? 'selected' : ''}>${esc(flat)}${flats[flat].name ? ' · ' + esc(flats[flat].name) : ''}</option>`).join('');
+      if (!keys.includes(preferred)) $('vacancyFlat').value = '';
+    };
+    const updateSelection = () => {
+      const year = +$('vacancyYear').value, month = +$('vacancyMonth').value, flat = $('vacancyFlat').value;
+      const tracker = state.vacancyYears[year], record = tracker.flats[flat];
+      $('vacancyMsg').textContent = '';
+      $('vacancyCheck').disabled = !record;
+      $('vacancySave').disabled = !record;
+      if (!record) {
+        $('vacancyInfo').textContent = 'Select a flat to view its current status.';
+        $('vacancyCheck').checked = false;
+        return;
+      }
+      $('vacancyCheck').checked = record.vacant[month];
+      $('vacancyInfo').textContent = `${record.name ? record.name + ' · ' : ''}${MONFULL[month]} ${year} · ${record.vacant[month] ? 'Currently vacant' : 'Currently occupied'}`;
+    };
+    $('vacancyYear').onchange = () => { updateFlats(''); updateSelection(); };
+    $('vacancyMonth').onchange = updateSelection;
+    $('vacancyFlat').onchange = updateSelection;
+    $('vacancySave').onclick = async () => {
+      const year = +$('vacancyYear').value, month = +$('vacancyMonth').value, flat = $('vacancyFlat').value;
+      const tracker = state.vacancyYears[year], record = tracker.flats[flat], desired = $('vacancyCheck').checked;
+      if (!record || year < WRITE_FROM_YEAR) return;
+      const range = "'" + tracker.tab + "'!" + colName(tracker.monthCols[month]) + record.row;
+      const msg = $('vacancyMsg'), button = $('vacancySave');
+      msg.className = 'mute'; msg.textContent = 'Checking the current status…'; button.disabled = true;
+      try {
+        const current = await tapi(S + VACANCY_SHEET_ID + '/values/' + encodeURIComponent(range) + '?valueRenderOption=UNFORMATTED_VALUE');
+        const currentValue = vacancyFlag(cellVal(current), range);
+        if (currentValue !== record.vacant[month]) {
+          await loadVacancyData();
+          updateSelection();
+          throw new Error('This checkbox was changed elsewhere. The latest status has been loaded; review it and save again if needed.');
+        }
+        await tapi(S + VACANCY_SHEET_ID + '/values/' + encodeURIComponent(range) + '?valueInputOption=RAW', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values: [[desired]] })
+        });
+        record.vacant[month] = desired;
+        updateSelection();
+        msg.className = 'ok-msg'; msg.textContent = 'Saved. The workbook will recalculate the charge from this vacancy status.';
+      } catch (e) {
+        msg.className = 'err'; msg.textContent = 'Could not save vacancy status: ' + e.message;
+      } finally { button.disabled = false; }
+    };
+    updateFlats('');
+    updateSelection();
+  } catch (e) {
+    app.innerHTML = `<div class="card"><a href="#">← Manager home</a><p class="err">Could not load vacancy trackers: ${esc(e.message)}</p></div>`;
+  }
 }
 function mainUI() {
   const wy = Object.keys(state.years).map(Number).filter(y => y >= WRITE_FROM_YEAR).sort();
@@ -154,13 +280,13 @@ function mainUI() {
   const now = istNow(), currentMonth = now.getUTCMonth(), cy = wy.includes(now.getUTCFullYear()) ? now.getUTCFullYear() : wy[wy.length - 1];
   const opts = (arr, sel) => arr.map(([v, t]) => `<option value="${v}" ${String(v) === String(sel) ? 'selected' : ''}>${esc(t)}</option>`).join('');
   app.innerHTML = `
-    <div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="index.html">Maintenance</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#record-expense">Record expense</a> <a class="btn" href="#receipts">Past receipts</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
+    <div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="index.html">Maintenance</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#record-expense">Record expense</a> <a class="btn" href="#receipts">Past receipts</a> <a class="btn" href="#vacancy">Vacancy status</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
     <div class="card"><b>Record a payment</b>
       <div class="f"><label class="mute" for="mFlat">Flat</label><select id="mFlat">${opts(flatKeys().map(f => [f, f]), '')}</select></div>
       <div class="two"><div class="f"><label class="mute" for="mYear">Year</label><select id="mYear">${opts(wy.map(y => [y, y]), cy)}</select></div>
         <div class="f"><label class="mute" for="mMonth">Month</label><select id="mMonth">${opts(MONFULL.map((m, i) => [i, m]), currentMonth)}</select></div></div>
       <div id="mInfo" class="mute"></div>
-      <div class="f"><label class="mute" for="mAmt">New total received for this month (₹) – replaces the current value</label><input id="mAmt" type="number" inputmode="decimal" min="0" step="any"></div>
+      <div class="f"><label class="mute" for="mAmt">New total received for maintenance this month (₹) – replaces the current value</label><input id="mAmt" type="number" inputmode="decimal" min="0" step="any"></div>
       <div class="two"><div class="f"><label class="mute" for="mMode">Mode</label><select id="mMode">${opts(Object.keys(MODES).map(k => [k, k]), 'UPI')}</select></div>
         <div class="f"><label class="mute" for="mDate">Date paid</label><input id="mDate" type="date" value="${isoDate(now)}"></div></div>
       <div class="f"><label class="mute" for="mNote">Note (shown publicly in the flat report)</label><input id="mNote" maxlength="80"></div>
@@ -503,11 +629,14 @@ function target() {
 function info() {
   const { flat, year, month, f, m } = target();
   if (!m) { $('mInfo').innerHTML = '<span class="err">This flat/month is not in the sheet.</span>'; $('mSave').disabled = false; seen = 0; return; }
-  seen = m.rec;
+  const maintenanceBilled = m.editBilled === undefined ? m.billed : m.editBilled;
+  const maintenanceReceived = m.editRec === undefined ? m.rec : m.editRec;
+  seen = maintenanceReceived;
   const latest = state.years[latestYear()].flats[flat];
   const recorded = paymentRowsReady ? findRecordedPayment(flat, year, month) : null;
   $('mSave').disabled = !paymentRowsReady || Boolean(recorded);
-  $('mInfo').innerHTML = `${f.name ? esc(f.name) + ' · ' : ''}Billed this month ${inr(m.billed)} · Received now <b>${inr(m.rec)}</b> · Pending now <b>${inr(latest ? latest.due : f.due)}</b>${m.rc === undefined || m.cc === undefined ? ' <span class="err">(no Received/Comments column for this month)</span>' : ''}${recorded ? '<br><span class="err">' + esc(paymentConflictText(recorded.manager, year, month)) + '</span>' : !paymentRowsReady ? '<br><span class="err">Payment history could not be checked. Reload the page before saving.</span>' : ''}`;
+  const labels = m.editRec === undefined ? ['Billed this month', 'Received now'] : ['Maintenance billed this month', 'Maintenance received now'];
+  $('mInfo').innerHTML = `${f.name ? esc(f.name) + ' · ' : ''}${labels[0]} ${inr(maintenanceBilled)} · ${labels[1]} <b>${inr(maintenanceReceived)}</b> · Pending now <b>${inr(latest ? latest.due : f.due)}</b>${m.rc === undefined || m.cc === undefined ? ' <span class="err">(no Received/Comments column for this month)</span>' : ''}${recorded ? '<br><span class="err">' + esc(paymentConflictText(recorded.manager, year, month)) + '</span>' : !paymentRowsReady ? '<br><span class="err">Payment history could not be checked. Reload the page before saving.</span>' : ''}`;
 }
 
 /* ---------- Save payment ---------- */
@@ -529,7 +658,8 @@ async function save() {
       btn.disabled = true;
       return;
     }
-    const recA = `'${year}'!${colName(m.rc)}${f.row + 1}`, comA = `'${year}'!${colName(m.cc)}${f.row + 1}`;
+    const yearTab = state.years[year].tab || String(year);
+    const recA = `'${yearTab}'!${colName(m.rc)}${f.row + 1}`, comA = `'${yearTab}'!${colName(m.cc)}${f.row + 1}`;
     const cur = await tapi(S + SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&ranges=' + encodeURIComponent(recA) + '&ranges=' + encodeURIComponent(comA));
     const curRec = num(cellVal(cur.valueRanges[0])), curCom = String(cellVal(cur.valueRanges[1])).trim();
     if (Math.abs(curRec - seen) > 0.5) { await loadData(); await loadPaymentRows(); info(); return fail('Someone else changed this cell (now ' + inr(curRec) + '). The page has been refreshed; please check and save again.'); }
@@ -669,11 +799,13 @@ async function setupView() {
     ys.map(y => {
       const fl = Object.values(state.years[y].flats), r1 = Math.min(...fl.map(f => f.row)) + 1, r2 = Math.max(...fl.map(f => f.row)) + 1;
       const first = fl[0].months, cols = [...new Set(first.flatMap(x => [x.rc, x.cc]).filter(c => c !== undefined))].sort((a, b) => a - b);
-      return `<div class="card"><b>${y}</b><p><code>${cols.map(c => colName(c) + r1 + ':' + colName(c) + r2).join(', ')}</code></p></div>`;
+      const tab = state.years[y].tab || String(y);
+      return `<div class="card"><b>${esc(tab)}</b><p><code>${cols.map(c => colName(c) + r1 + ':' + colName(c) + r2).join(', ')}</code></p></div>`;
     }).join('') +
     `<div class="card"><b>Annual expense tabs</b><p class="mute">For each Expences_YYYY tab from 2025 onward, protect the sheet owner-only except for B2:BI1000. The portal uses the first blank row below each month header and does not overwrite populated rows.</p><p class="mute">Managers can also manually edit cells inside the writable area. Keep the same month-block layout when adding future-year tabs.</p></div>` +
     `<div class="card"><b>${EXPENSE_LOG_TAB}</b><p class="mute">Create or update this tab with the A:L headers from SETUP-manager.md. Keep it unprotected so managers can append audit entries. The portal writes the annual cell reference in column L.</p></div>` +
     `<div class="card"><b>${PORTAL_SETTINGS_TAB}</b><p class="mute">Create this tab with Setting / Value headers in A1:B1, "Show Monthly Balance" in A2, and FALSE in B2. Protect the sheet owner-only except for B2 so managers can control visibility from the Manager page.</p></div>` +
+    `<div class="card"><b>Vacancy trackers</b><p class="mute">The Manager page reads and updates the "Vacancy_YYYY" tabs in this workbook. Protect each tracker owner-only except for the monthly checkbox range C2:N200. The page only changes the selected flat/month checkbox; the workbook formulas continue to calculate the charge.</p></div>` +
     '<p class="mute">Protect every other tab (owner only), including historical expense tabs not used for manager entry. Leave "' + PAYMENTS_TAB + '" and "' + EXPENSE_LOG_TAB + '" unprotected; allow managers to edit B2 in "' + PORTAL_SETTINGS_TAB + '".</p>';
 }
 

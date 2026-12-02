@@ -52,7 +52,7 @@ async function api(path) {
 /* Parse one year sheet by reading its header labels, not fixed column numbers. */
 function parseYear(title, rows) {
   const h = rows.findIndex(r => norm(r[1]) === 'name');
-  if (h < 0) return null;
+  if (h < 0) return parseNamedYear(title, rows);
   const hdr = rows[h], grp = rows[h + 1] || [], sub = rows[h + 2] || [];
   const starts = [];
   hdr.forEach((v, c) => { const m = MON.indexOf(norm(v).slice(0, 3)); if (m >= 0 && /^[a-z]+$/.test(norm(v))) starts.push({ c, m }); });
@@ -92,7 +92,74 @@ function parseYear(title, rows) {
     const value = cashRow.slice(b.start, b.end).find(v => v !== undefined && String(v).trim() !== '');
     return value === undefined || String(value).trim() === '' ? [] : [[b.m, num(value)]];
   })) : null;
-  return { year: +title, flats, received, cashInHand };
+  return { year: Number(title), tab: title, flats, received, cashInHand };
+}
+
+function parseNamedYear(title, rows) {
+  const headerRow = rows.findIndex(row => norm(row[2]) === 'flatno' && /name$/.test(norm(row[1])));
+  if (headerRow < 0) return null;
+  const headers = rows[headerRow], fullMonths = MONFULL.map(norm), starts = [];
+  headers.forEach((value, col) => {
+    const label = norm(value);
+    const month = fullMonths.findIndex(name => label.startsWith(name) && label.endsWith('olddue'));
+    if (month >= 0 && /water|maint/.test(label)) starts.push({ col, month, kind: /water/.test(label) ? 'water' : 'maintenance' });
+  });
+  if (!starts.length) return null;
+  const dueCol = headers.findIndex(value => norm(value) === 'totaldue');
+  const blocks = starts.map((start, index) => {
+    const end = index + 1 < starts.length ? starts[index + 1].col : (dueCol > 0 ? dueCol : headers.length);
+    const block = { ...start, end };
+    for (let col = start.col; col < end; col++) {
+      const label = norm(headers[col]);
+      if (label.endsWith('olddue')) block.old = col;
+      else if (label === 'old+current') block.oc = col;
+      else if (label === 'tenk') block.tank = col;
+      else if (label === 'received') block.rec = col;
+      else if (label === 'comments') block.com = col;
+    }
+    return block;
+  }).filter(block => block.oc !== undefined && block.rec !== undefined);
+  if (!blocks.length) return null;
+  const cashRow = rows.find(row => norm(row[1]) === 'cashinhand');
+  const flats = {};
+  for (let rowIndex = headerRow + 1; rowIndex < rows.length; rowIndex++) {
+    const row = rows[rowIndex], flat = String(row[2] ?? '').trim();
+    if (!flat) continue;
+    const months = MON.map((_, month) => {
+      const group = blocks.filter(block => block.month === month);
+      const maintenance = group.filter(block => block.kind === 'maintenance');
+      const editable = maintenance[maintenance.length - 1] || group[group.length - 1];
+      const sum = key => group.reduce((total, block) => total + num(row[block[key]]), 0);
+      const old = sum('old'), oc = sum('oc'), rec = sum('rec');
+      const tank = sum('tank'), comment = group.map(block => String(row[block.com] ?? '').trim()).filter(Boolean).join(' | ');
+      const result = {
+        m: month, old, billed: oc - old, rec, tank, bal: oc - rec - tank, comment,
+        editBilled: editable ? num(row[editable.oc]) - num(row[editable.old]) : 0,
+        editRec: editable ? num(row[editable.rec]) : 0,
+        rc: editable && editable.rec, cc: editable && editable.com
+      };
+      return result;
+    });
+    months.forEach((month, index) => {
+      const previous = months[index - 1];
+      if (previous && Math.abs(month.old - previous.bal) > 0.5) month.mismatch = previous.bal;
+    });
+    const last = [...months].reverse().find(month => month.billed || month.rec || month.tank);
+    flats[flat] = {
+      row: rowIndex, name: String(row[1] ?? '').trim(), months,
+      due: dueCol > 0 && row[dueCol] !== undefined ? num(row[dueCol]) : (last ? last.bal : 0)
+    };
+  }
+  const received = Object.fromEntries(MON.map((_, month) => [
+    month, Object.values(flats).reduce((total, flat) => total + flat.months[month].rec + flat.months[month].tank, 0)
+  ]));
+  const cashInHand = cashRow ? Object.fromEntries(MON.flatMap((_, month) => {
+    const block = blocks.find(item => item.month === month && item.kind === 'maintenance') || blocks.find(item => item.month === month);
+    if (!block) return [];
+    const value = block.oc !== undefined ? cashRow[block.oc] : cashRow.slice(block.col, block.end).find(cell => cell !== undefined && String(cell).trim() !== '');
+    return value === undefined || String(value).trim() === '' ? [] : [[month, num(value)]];
+  })) : null;
+  return { year: Number(title), tab: title, flats, received, cashInHand };
 }
 
 /*EXP-PARSE-START*/

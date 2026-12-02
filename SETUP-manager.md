@@ -26,6 +26,12 @@
    Leave **Payments** and **Expense Log** unprotected; in **Portal Settings**, allow managers to edit only B2.
    When you add a new year tab, repeat this for it (duplicating last year's tab usually keeps the protection).
 
+### Vacancy tracker tabs
+
+The Manager page's **Vacancy status** screen reads and writes `Vacancy_YYYY` tabs in the same maintenance workbook configured by `SHEET_ID` in `common.js`. It expects a header row containing **Flat No.** and **Jan** through **Dec**; each flat has one row, with its monthly checkbox values starting in column C. The supplied 2026/2027 trackers match this layout.
+
+Share the maintenance workbook with each manager's Google account as **Editor**. To keep the flat list and tracker structure protected, protect each `Vacancy_YYYY` sheet as owner-only except for **C2:N200** (extend the row limit if the tracker grows). The manager screen writes only the selected flat/month checkbox as TRUE or FALSE. TRUE means vacant and applies the fixed charge through the workbook's existing formulas; the portal does not edit the charge or formula cells.
+
 ## 3. Private contacts sheet
 Create a NEW Google Sheet called "RR Contacts" (not the main one). Tab name **Contacts**, row 1 headers:
 Flat | Owner name | Owner mobile | Tenant name | Tenant mobile
@@ -43,10 +49,11 @@ Deploy the updated portal files: `index.html`, `expenses.html`, `manager.html`, 
 The portal navigation includes a Manager link, but manager functions still require Google sign-in with an account that has access to the maintenance sheet.
 After signing in, use **Record expense** to enter Name - Paid by, date, payment mode, payee/purpose, amount, and comments. Each save adds an audit row to **Expense Log** and a data row to the matching month in `Expences_<year>`; the resident page displays the annual-tab entry after reload. Use **Past receipts** to find timestamped payment rows and share their receipts. Only rows with a positive payment amount are offered; the historical pending balance is omitted because it is not stored in the Payments tab.
 On the Manager home page, use **Monthly Balance visibility** to show or hide a read-only Monthly Balance tab on the resident Expenses page. The monthly cash-in-hand amount is read directly from each maintenance sheet's row labeled **Cash in Hand**. Received totals and recorded expenses are shown for context only and are not used to calculate that value. A negative amount is shown as an advance due to members.
+Use **Vacancy status** to select a year, flat, and month, check **Vacant for this month** when appropriate, and save. Confirm that the matching cell in `Vacancy_YYYY` is TRUE/FALSE and that the workbook's charge formula recalculates.
 Open the manager page in Chrome or Safari (not inside WhatsApp).
 
 ## First test
-Sign in -> pick a flat -> enter a small amount -> Save. Check: Received cell changed, a line was added to
+Sign in -> pick a flat -> enter a small amount -> Save. Check: the selected maintenance Received cell changed, a line was added to
 Comments, a row appeared in Payments, and the flat's pending amount dropped.
 
 Then select **Record expense** -> enter Name - Paid by, date, payment mode, payee/purpose, amount, and comments -> Save. Check that the **Expense Log** audit row includes the selected Mode and annual cell reference, the matching `Expences_<year>` month block contains all five values, and the resident Expenses page displays the entry only once.
