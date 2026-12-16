@@ -135,7 +135,7 @@ window.rrBuildPdf = function (d) {
   });
   if (d.years.length > 1) {
     if (y > H - 60) { doc.addPage(); y = M; }
-    doc.setFont('RR', 'bold'); doc.setFontSize(10);
+    doc.setFont('RR', 'bold'); doc.setFontSize(9);
     doc.text('Selected years: billed ' + fmt(gB) + '  ·  paid ' + fmt(gP), M, y);
   }
   const pages = doc.getNumberOfPages();
@@ -152,39 +152,69 @@ window.rrBuildPdf = function (d) {
 window.rrBuildMonthlyReceivedPdf = function (d) {
   const { jsPDF } = window.jspdf;
   const fmt = n => '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN') + (n < 0 ? ' Cr' : '');
-  const doc = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'landscape' });
-  addRrFonts(doc);
-  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 40;
   const month = MONFULL[d.month], period = month + ' ' + d.year;
-  addBrandHeader(doc, M, 26, 'Monthly Maintenance Report');
-  doc.setFont('RR', 'bold'); doc.setFontSize(11);
-  doc.text(period, M, 96);
-  doc.setFont('RR', 'normal'); doc.setFontSize(9);
-  doc.text('Report generated ' + d.generatedAt + ' IST', M, 112);
-  doc.text('Current month is the billed amount; last month due is the balance carried into this month. A VACANT stamp is shown beside the billed amount if flat is vacant on current month.', M, 126);
+  const note = 'Current month is the billed amount; last month due is the balance carried into this month. A small VACANT label before the billed amount indicates that the flat is vacant in the current month.';
+  const body = d.rows.map(row => [
+    String(row.flat), row.owner || '—', fmt(row.lastMonthDue),
+    fmt(row.billed),
+    fmt(row.received), fmt(row.totalDue)
+  ]);
+  const foot = [[
+    { content: 'Total · ' + d.rows.length + ' flats', colSpan: 2, styles: { halign: 'left' } },
+    fmt(d.totals.lastMonthDue), fmt(d.totals.billed), fmt(d.totals.received), fmt(d.totals.totalDue)
+  ]];
+  const doc = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' });
+  addRrFonts(doc);
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 20;
+  addBrandHeader(doc, M, 12, 'Monthly Maintenance Report');
+  doc.setFont('RR', 'bold'); doc.setFontSize(10);
+  doc.text(period, M, 76);
+  doc.setFont('RR', 'normal'); doc.setFontSize(8);
+  doc.text('Report generated ' + d.generatedAt + ' IST', M, 89);
+  const noteLines = doc.splitTextToSize(note, W - M * 2);
+  doc.text(noteLines, M, 102);
   doc.autoTable({
-    startY: 140, margin: { left: M, right: M, bottom: 40 },
+    startY: 102 + noteLines.length * 9 + 8, margin: { left: M, right: M, bottom: 24 },
+    rowPageBreak: 'avoid',
     head: [['Flat', 'Owner name', 'Last month due', 'Current month', 'Received this month', 'Total due']],
-    body: d.rows.map(row => [
-      String(row.flat), row.owner || '—', fmt(row.lastMonthDue),
-      fmt(row.billed) + (row.vacancy === 'Vacant' ? ' · VACANT' : ''),
-      fmt(row.received), fmt(row.totalDue)
-    ]),
-    foot: [[
-      { content: 'Total · ' + d.rows.length + ' flats', styles: { halign: 'left' } },
-      '', fmt(d.totals.lastMonthDue), fmt(d.totals.billed), fmt(d.totals.received), fmt(d.totals.totalDue)
-    ]],
-    styles: { font: 'RR', fontSize: 8, cellPadding: 5, overflow: 'linebreak' },
-    headStyles: { fillColor: [15, 76, 74], textColor: 255, fontStyle: 'bold' },
+    body, foot,
+    styles: { font: 'RR', fontSize: 9, cellPadding: 2, overflow: 'linebreak', valign: 'middle' },
+    headStyles: { fillColor: [15, 76, 74], textColor: 255, fontStyle: 'bold', fontSize: 8 },
     footStyles: { fillColor: [238, 243, 242], textColor: 20, fontStyle: 'bold' },
+    didParseCell(data) {
+      if ((data.section === 'body' || data.section === 'foot') && data.column.index === 3) {
+        data.cell.text = [];
+      }
+    },
+    didDrawCell(data) {
+      if (data.column.index !== 3 || (data.section !== 'body' && data.section !== 'foot')) return;
+      const footer = data.section === 'foot';
+      const amount = footer ? d.totals.billed : d.rows[data.row.index].billed;
+      doc.setFont('RR', footer ? 'bold' : 'normal'); doc.setFontSize(9);
+      doc.setTextColor(footer ? 20 : 0, footer ? 20 : 0, footer ? 20 : 0);
+      const amountRight = data.cell.x + data.cell.width - 2;
+      const baseline = data.cell.y + data.cell.height / 2 + 3;
+      const amountText = fmt(amount);
+      doc.text(amountText, amountRight, baseline, { align: 'right' });
+      if (!footer && d.rows[data.row.index].vacancy === 'Vacant') {
+        doc.setFont('RR', 'bold'); doc.setFontSize(6.5); doc.setTextColor(85, 85, 85);
+        doc.text('VACANT -', amountRight - doc.getTextWidth(amountText) - 3, baseline - 1, { align: 'right' });
+      }
+      doc.setTextColor(20, 20, 20);
+    },
     columnStyles: {
-      2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }
+      0: { cellWidth: 50, halign: 'left' },
+      1: { cellWidth: 95, halign: 'left' },
+      2: { cellWidth: 90, halign: 'right' },
+      3: { cellWidth: 90, halign: 'right' },
+      4: { cellWidth: 105, halign: 'right' },
+      5: { cellWidth: 114, halign: 'right' }
     }
   });
   const pages = doc.getNumberOfPages();
   for (let i = 1; i <= pages; i++) {
     doc.setPage(i); doc.setFont('RR', 'normal'); doc.setFontSize(8);
-    doc.text('Rituraj Regency · ' + period + ' · Page ' + i + ' of ' + pages, W / 2, H - 20, { align: 'center' });
+    doc.text('Rituraj Regency · ' + period + ' · Page ' + i + ' of ' + pages, W / 2, H - 12, { align: 'center' });
   }
   const fname = 'Monthly-Maintenance-Report_' + month + '-' + d.year + '.pdf';
   const file = new File([doc.output('blob')], fname, { type: 'application/pdf' });
