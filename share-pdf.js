@@ -182,6 +182,9 @@ window.rrBuildMonthlyReceivedPdf = function (d) {
     headStyles: { fillColor: [15, 76, 74], textColor: 255, fontStyle: 'bold', fontSize: 8 },
     footStyles: { fillColor: [238, 243, 242], textColor: 20, fontStyle: 'bold' },
     didParseCell(data) {
+      if (data.section === 'body' && d.rows[data.row.index].totalDue > 5000) {
+        data.cell.styles.fillColor = [255, 242, 168];
+      }
       if ((data.section === 'body' || data.section === 'foot') && data.column.index === 3) {
         data.cell.text = [];
       }

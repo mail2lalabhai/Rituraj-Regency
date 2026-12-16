@@ -3,7 +3,8 @@
 const SHEET_ID = '1kxkmBtF8P0JKE-ctl1lATdnSwieqT5xsckPjWfXKfW0';
 const API_KEY  = 'AIzaSyDoz4N54mx1SU7m0TZHsbxlzF5YkgNhA9c';
 const REQUIRE_PIN = true;      // flats without a PIN row in the "Access" tab are blocked
-const EXCLUDE_FROM_TOTAL = ['211', '503'];   // flats left out of the home-page total and list (reports still open from the dropdown)
+const EXCLUDED_FLATS = ['211', '503'];   // omitted from the home-page pending summary and all-flats monthly report
+const isExcludedFlat = flat => EXCLUDED_FLATS.includes(String(flat));
 const MAX_COLS = 'CZ', MAX_ROWS = 200;
 /* Expenses tab: items whose text contains any of these words get a "special" tag (still counted in totals) */
 const EXP_SPECIAL = ['tank 2','tanki','tank cover','tenk cover','tenk repair','lift drive','lift painting','nagar nigam','boring','old tank'];
@@ -355,7 +356,7 @@ function gate(flat, ok) {
 /* ---------- Shared: statement PDF helpers (libraries load on demand) ---------- */
 const SHARE_LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js', 'rr-fonts.js?v=1',
-  'rr-hindi-fonts.js?v=1', 'share-pdf.js?v=24'];
+  'rr-hindi-fonts.js?v=1', 'share-pdf.js?v=25'];
 const loadJs = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src.split('/').pop())); document.head.appendChild(s); });
 let shareLib = null;
 const loadShareLib = () => shareLib || (shareLib = (async () => { for (const u of SHARE_LIBS) await loadJs(u); })().catch(e => { shareLib = null; throw e; }));
