@@ -149,6 +149,50 @@ window.rrBuildPdf = function (d) {
   return { doc, file, fname, text, pending };
 };
 
+window.rrBuildMonthlyReceivedPdf = function (d) {
+  const { jsPDF } = window.jspdf;
+  const fmt = n => '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN') + (n < 0 ? ' Cr' : '');
+  const doc = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'landscape' });
+  addRrFonts(doc);
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 40;
+  const month = MONFULL[d.month], period = month + ' ' + d.year;
+  addBrandHeader(doc, M, 26, 'Monthly Maintenance Report');
+  doc.setFont('RR', 'bold'); doc.setFontSize(11);
+  doc.text(period, M, 96);
+  doc.setFont('RR', 'normal'); doc.setFontSize(9);
+  doc.text('Report generated ' + d.generatedAt + ' IST', M, 112);
+  doc.text('Current month is the billed amount; last month due is the balance carried into this month. A VACANT stamp is shown beside the billed amount if flat is vacant on current month.', M, 126);
+  doc.autoTable({
+    startY: 140, margin: { left: M, right: M, bottom: 40 },
+    head: [['Flat', 'Owner name', 'Last month due', 'Current month', 'Received this month', 'Total due']],
+    body: d.rows.map(row => [
+      String(row.flat), row.owner || '—', fmt(row.lastMonthDue),
+      fmt(row.billed) + (row.vacancy === 'Vacant' ? ' · VACANT' : ''),
+      fmt(row.received), fmt(row.totalDue)
+    ]),
+    foot: [[
+      { content: 'Total · ' + d.rows.length + ' flats', styles: { halign: 'left' } },
+      '', fmt(d.totals.lastMonthDue), fmt(d.totals.billed), fmt(d.totals.received), fmt(d.totals.totalDue)
+    ]],
+    styles: { font: 'RR', fontSize: 8, cellPadding: 5, overflow: 'linebreak' },
+    headStyles: { fillColor: [15, 76, 74], textColor: 255, fontStyle: 'bold' },
+    footStyles: { fillColor: [238, 243, 242], textColor: 20, fontStyle: 'bold' },
+    columnStyles: {
+      2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }
+    }
+  });
+  const pages = doc.getNumberOfPages();
+  for (let i = 1; i <= pages; i++) {
+    doc.setPage(i); doc.setFont('RR', 'normal'); doc.setFontSize(8);
+    doc.text('Rituraj Regency · ' + period + ' · Page ' + i + ' of ' + pages, W / 2, H - 20, { align: 'center' });
+  }
+  const fname = 'Monthly-Maintenance-Report_' + month + '-' + d.year + '.pdf';
+  const file = new File([doc.output('blob')], fname, { type: 'application/pdf' });
+  const vacantCount = d.rows.filter(row => row.vacancy === 'Vacant').length;
+  const text = 'Rituraj Regency maintenance report for ' + period + '. Current month received: ' + fmt(d.totals.received) + '. Total due: ' + fmt(d.totals.totalDue) + '. Vacant flats: ' + vacantCount + '.';
+  return { doc, file, fname, text };
+};
+
 window.rrBuildReceiptPdf = async function (r) {
   await loadRrHindiCanvasFonts();
   const { jsPDF } = window.jspdf;
@@ -236,4 +280,19 @@ window.rrSharePdf = async function (d) {
   /* Fallback for devices that cannot share a file: save the PDF and open WhatsApp with the message */
   doc.save(fname);
   window.open('https://wa.me/?text=' + encodeURIComponent(text + ' (The PDF was saved on this device; please attach it.)'), '_blank');
+};
+
+window.rrShareMonthlyReceivedPdf = async function (d) {
+  const { doc, file, fname, text } = window.rrBuildMonthlyReceivedPdf(d);
+  if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: 'Maintenance report – ' + MONFULL[d.month] + ' ' + d.year, text });
+      return 'shared';
+    } catch (e) {
+      if (!e || e.name !== 'NotAllowedError') throw e;
+    }
+  }
+  doc.save(fname);
+  window.open('https://wa.me/?text=' + encodeURIComponent(text + ' (The PDF was saved on this device; please attach it.)'), '_blank');
+  return 'saved';
 };

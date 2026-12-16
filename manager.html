@@ -7,7 +7,7 @@
 <title>Rituraj Regency – Manager</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=15">
 <style>
 .f{margin:10px 0}.f label{display:block}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
@@ -20,7 +20,7 @@ a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
 <main id="app"><div class="card">Loading…</div></main>
 <footer class="site-footer noprint"><a href="privacy-terms.html#privacy">Privacy Policy</a><a href="privacy-terms.html#terms">Terms of Service</a></footer>
 </div>
-<script src="common.js?v=18"></script>
+<script src="common.js?v=19"></script>
 <script>
 /* ===== MANAGER CONFIG – paste your two values ===== */
 const OAUTH_CLIENT_ID   = '767215235271-4urt2ac6ogl7b5i74ehalce7a4helk3n.apps.googleusercontent.com';
@@ -49,6 +49,7 @@ const wa = (num, text) => 'https://wa.me/' + num + '?text=' + encodeURIComponent
 /* ---------- Google sign-in ---------- */
 const auth = { token: null, exp: 0, email: '', name: '', given: '' };
 let tokenClient = null, waiter = null, contacts = null, lastSaved = null, seen = 0, paymentRows = [], paymentRowsReady = false, pendingExpenseId = null;
+let monthlyReportData = null;
 function gsiReady() { tokenClient = google.accounts.oauth2.initTokenClient({ client_id: OAUTH_CLIENT_ID, scope: SCOPES, callback: onToken }); }
 async function onToken(r) {
   if (r.error) { waiter && waiter.no(new Error(r.error)); return; }
@@ -197,6 +198,7 @@ function showManagerPage() {
   if (location.hash === '#receipts') pastReceiptsUI();
   else if (location.hash === '#record-expense') expenseUI();
   else if (location.hash === '#vacancy') vacancyUI();
+  else if (location.hash === '#monthly-received') monthlyReceivedUI();
   else mainUI();
 }
 async function vacancyUI() {
@@ -280,7 +282,7 @@ function mainUI() {
   const now = istNow(), currentMonth = now.getUTCMonth(), cy = wy.includes(now.getUTCFullYear()) ? now.getUTCFullYear() : wy[wy.length - 1];
   const opts = (arr, sel) => arr.map(([v, t]) => `<option value="${v}" ${String(v) === String(sel) ? 'selected' : ''}>${esc(t)}</option>`).join('');
   app.innerHTML = `
-    <div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="index.html">Maintenance</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#record-expense">Record expense</a> <a class="btn" href="#receipts">Past receipts</a> <a class="btn" href="#vacancy">Vacancy status</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
+    <div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="index.html">Maintenance</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#record-expense">Record expense</a> <a class="btn" href="#receipts">Past receipts</a> <a class="btn" href="#vacancy">Vacancy status</a> <a class="btn" href="#monthly-received">Monthly receipts</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
     <div class="card"><b>Record a payment</b>
       <div class="f"><label class="mute" for="mFlat">Flat</label><select id="mFlat">${opts(flatKeys().map(f => [f, f]), '')}</select></div>
       <div class="two"><div class="f"><label class="mute" for="mYear">Year</label><select id="mYear">${opts(wy.map(y => [y, y]), cy)}</select></div>
@@ -303,6 +305,146 @@ function mainUI() {
   rcptUI();
   info(); stmtUI();
   monthlyBalanceVisibilityUI();
+}
+async function monthlyReceivedUI() {
+  monthlyReportData = null;
+  const now = istNow(), year = now.getUTCFullYear(), month = now.getUTCMonth();
+  const period = MONFULL[month] + ' ' + year, yearData = state.years[year];
+  const header = `<div class="card noprint"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="#">Manager home</a> <a class="btn" href="#record-expense">Record expense</a> <a class="btn" href="#receipts">Past receipts</a> <button class="btn" id="out">Sign out</button></div>`;
+  const bindSignOut = () => { if ($('out')) $('out').onclick = signOutManager; };
+  if (!yearData) {
+    app.innerHTML = header + `<div class="card err">The maintenance sheet for ${year} is not available, so the ${esc(period)} received report cannot be displayed.</div>`;
+    bindSignOut();
+    return;
+  }
+  const monthAvailable = Object.values(yearData.flats)[0]?.months.some(item => item.m === month);
+  if (!monthAvailable) {
+    app.innerHTML = header + `<div class="card err">The ${esc(period)} maintenance block was not found in the ${year} sheet. Check the month headings before sharing a report.</div>`;
+    bindSignOut();
+    return;
+  }
+  app.innerHTML = header + '<div class="card">Loading current month and vacancy status…</div>';
+  const activeHash = location.hash;
+  let vacancyLoadError = '';
+  try { await loadVacancyData(); }
+  catch (e) { vacancyLoadError = e.message; }
+  if (activeHash === '#monthly-received' && location.hash !== activeHash) return;
+  const vacancyYear = !vacancyLoadError && state.vacancyYears ? state.vacancyYears[year] : null;
+  const keys = flatKeys().filter(flat => yearData.flats[flat]);
+  const rows = [];
+  for (const flat of keys) {
+    const record = yearData.flats[flat], current = record.months.find(item => item.m === month);
+    if (!current) {
+      app.innerHTML = header + `<div class="card err">The ${esc(period)} maintenance values for Flat ${esc(flat)} were not found. Check the sheet before sharing a report.</div>`;
+      bindSignOut();
+      return;
+    }
+    const vacancyRecord = vacancyYear && vacancyYear.flats[flat];
+    const vacancy = vacancyLoadError ? 'Unavailable'
+      : !vacancyYear || !vacancyRecord ? 'Not tracked'
+        : vacancyRecord.vacant[month] ? 'Vacant' : 'Occupied';
+    rows.push({
+      flat, owner: contacts && contacts[flat] ? contacts[flat].ownerName : '',
+      lastMonthDue: current.old, billed: current.billed,
+      received: current.rec, totalDue: record.due, vacancy
+    });
+  }
+  const totals = rows.reduce((sum, row) => ({
+    lastMonthDue: sum.lastMonthDue + row.lastMonthDue,
+    billed: sum.billed + row.billed,
+    received: sum.received + row.received,
+    totalDue: sum.totalDue + row.totalDue
+  }), { lastMonthDue: 0, billed: 0, received: 0, totalDue: 0 });
+  const missingOwners = rows.filter(row => !row.owner).length;
+  const untrackedVacancies = rows.filter(row => row.vacancy === 'Not tracked').length;
+  const vacancyNotice = vacancyLoadError
+    ? `<div class="card err noprint">Vacancy status could not be loaded: ${esc(vacancyLoadError)} The financial report is still available; vacancy flags are marked unavailable.</div>`
+    : !vacancyYear
+      ? `<div class="card err noprint">No Vacancy_${year} tracker was found. Flat vacancy status is not tracked for this year.</div>`
+      : untrackedVacancies
+        ? `<div class="card err noprint">Vacancy status is not recorded for ${untrackedVacancies} flat${untrackedVacancies === 1 ? '' : 's'} in the ${year} tracker.</div>`
+        : '';
+  const ownerNotice = contacts === null
+    ? `<div class="card err noprint">Owner names could not be loaded${state.contactsErr ? ': ' + esc(state.contactsErr) : ' from RR Contacts'}. The report amounts are still available.</div>`
+    : missingOwners
+      ? `<div class="card mute noprint">Owner name is missing from RR Contacts for ${missingOwners} flat${missingOwners === 1 ? '' : 's'}.</div>`
+      : '';
+  const money = value => value < 0 ? inr(value) + ' Cr' : inr(value);
+  const generatedAt = stampTxt(istNow());
+  monthlyReportData = { year, month, generatedAt, rows, totals };
+  app.innerHTML = `${header}
+    ${vacancyNotice}
+    ${ownerNotice}
+    <div class="pr"><h1>Rituraj Regency – Monthly Maintenance Report</h1><div>${esc(period)} · Generated ${esc(generatedAt)} IST</div><div>Current month is the billed amount; last month due is the balance carried into this month. A VACANT stamp is shown beside the billed amount if flat is vacant on current month.</div></div>
+    <div class="card"><b>Maintenance Report · ${esc(period)}</b>
+    <p class="mute">Report generated ${esc(generatedAt)} IST</p>
+      <p class="mute">Current month is the billed amount; last month due is the balance carried into this month. A VACANT stamp is shown beside the billed amount if flat is vacant on current month.</p>
+      ${rows.length ? `<div class="scroll"><table class="monthly-received-table"><thead><tr><th>Flat</th><th>Owner name</th><th>Last month due</th><th>Current month</th><th>Received this month</th><th>Total due</th></tr></thead><tbody>
+        ${rows.map(row => `<tr><td>${esc(row.flat)}</td><td data-label="Owner name">${esc(row.owner || '—')}</td><td data-label="Last month due">${money(row.lastMonthDue)}</td><td data-label="Current month">${money(row.billed)}${row.vacancy === 'Vacant' ? ' <span class="tag">VACANT</span>' : ''}</td><td data-label="Received this month">${money(row.received)}</td><td data-label="Total due"><b>${money(row.totalDue)}</b></td></tr>`).join('')}
+        <tr class="summary"><th>Total</th><th></th><th>${money(totals.lastMonthDue)}</th><th>${money(totals.billed)}</th><th>${money(totals.received)}</th><th>${money(totals.totalDue)}</th></tr>
+      </tbody></table></div>` : '<p class="mute">No flat rows were found in this year’s maintenance sheet.</p>'}
+      <div class="tabs noprint">
+        <button class="btn" id="monthlyReceivedPrint" ${rows.length ? '' : 'disabled'}>Print / Save PDF</button>
+        <button class="btn main wa-button" id="monthlyReceivedShare" ${rows.length ? '' : 'disabled'}>${waContent('Share PDF')}</button>
+      </div>
+      <p class="mute noprint" id="monthlyReceivedMsg" aria-live="polite">To send the PDF, choose WhatsApp from your device’s share sheet.</p>
+    </div>`;
+  bindSignOut();
+  if (!rows.length) return;
+  $('monthlyReceivedPrint').onclick = async () => {
+    const button = $('monthlyReceivedPrint'), message = $('monthlyReceivedMsg');
+    button.disabled = true; message.className = 'mute noprint'; message.textContent = 'Refreshing the maintenance report…';
+    try {
+      const report = await refreshMonthlyReportForOutput();
+      if (!report || !report.rows.length) return;
+      const freshMessage = $('monthlyReceivedMsg');
+      if (freshMessage) freshMessage.textContent = 'Latest data loaded. Opening print dialog…';
+      window.print();
+    } catch (e) {
+      const freshMessage = $('monthlyReceivedMsg');
+      if (freshMessage) { freshMessage.className = 'err noprint'; freshMessage.textContent = 'Could not refresh the report; nothing was printed. ' + e.message; }
+    } finally {
+      const freshButton = $('monthlyReceivedPrint');
+      if (freshButton) freshButton.disabled = false;
+    }
+  };
+  $('monthlyReceivedShare').onclick = async () => {
+    const button = $('monthlyReceivedShare'), message = $('monthlyReceivedMsg');
+    button.disabled = true; message.className = 'mute noprint'; message.textContent = 'Refreshing the report before preparing the PDF…';
+    try {
+      if (!window.rrShareMonthlyReceivedPdf) await loadShareLib();
+      const report = await refreshMonthlyReportForOutput();
+      if (!report || !report.rows.length) return;
+      const freshButton = $('monthlyReceivedShare');
+      if (freshButton) freshButton.disabled = true;
+      const result = await window.rrShareMonthlyReceivedPdf(report);
+      const freshMessage = $('monthlyReceivedMsg');
+      if (freshMessage) freshMessage.textContent = result === 'shared'
+        ? 'Share sheet opened. Choose WhatsApp and a recipient to send the PDF.'
+        : 'PDF saved. WhatsApp is opening with a message; attach the saved PDF before sending.';
+    } catch (e) {
+      const freshMessage = $('monthlyReceivedMsg');
+      if (freshMessage) {
+        freshMessage.className = e && e.name === 'AbortError' ? 'mute noprint' : 'err noprint';
+        freshMessage.textContent = e && e.name === 'AbortError' ? 'Sharing cancelled.' : 'Could not share the PDF: ' + ((e && e.message) || e);
+      }
+    } finally {
+      const freshButton = $('monthlyReceivedShare');
+      if (freshButton) freshButton.disabled = false;
+    }
+  };
+}
+async function refreshMonthlyReportForOutput() {
+  await loadData();
+  try {
+    await loadContacts();
+    state.contactsErr = '';
+  } catch (e) {
+    contacts = null;
+    state.contactsErr = e.message;
+  }
+  await monthlyReceivedUI();
+  return monthlyReportData;
 }
 function expenseUI() {
   const now = istNow(), configured = state.titles.includes(EXPENSE_LOG_TAB);
