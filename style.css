@@ -35,6 +35,8 @@ td.c{text-align:left;white-space:normal;color:var(--mute);font-size:.85rem}
 .due{color:var(--due);font-weight:700}.ok{color:var(--ok);font-weight:700}
 .flag{color:var(--warn);cursor:help}
 .err{color:var(--due)}.hide{display:none}
+.monthly-received-table{table-layout:fixed;min-width:0}
+.monthly-received-table th,.monthly-received-table td{white-space:normal;overflow-wrap:anywhere}
 .row{display:flex;gap:8px}.row>*{flex:1}.row>button{flex:0 0 auto;padding:10px 16px}
 code{background:var(--bg);padding:1px 5px;border-radius:4px;word-break:break-all}
 #pin{min-width:0;font-family:system-ui,Arial,sans-serif;font-size:1.2rem;letter-spacing:.15em;color:#14292a;-webkit-text-fill-color:#14292a;background:#fff}
