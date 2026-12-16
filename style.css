@@ -37,12 +37,27 @@ td.c{text-align:left;white-space:normal;color:var(--mute);font-size:.85rem}
 .err{color:var(--due)}.hide{display:none}
 .monthly-received-table{table-layout:fixed;min-width:0}
 .monthly-received-table th,.monthly-received-table td{white-space:normal;overflow-wrap:anywhere}
+.monthly-received-table th:nth-child(2),.monthly-received-table td:nth-child(2){text-align:left}
+.monthly-received-current{display:flex;justify-content:flex-end;align-items:center;gap:3px}
+.monthly-received-table .monthly-received-amount{display:block;text-align:right}
+.monthly-mobile-owner{display:none}
+.monthly-received-table .monthly-report-value{font-variant-numeric:tabular-nums}
+.monthly-vacant-label{display:block;visibility:hidden;color:#555;font-size:.55em;font-weight:700;line-height:1.1;white-space:nowrap}
+.monthly-vacant-label.is-vacant{visibility:visible}
+@media screen and (min-width:601px),print{
+  .monthly-received-table th:nth-child(1),.monthly-received-table td:nth-child(1){width:9%}
+  .monthly-received-table th:nth-child(2),.monthly-received-table td:nth-child(2){width:17%}
+  .monthly-received-table th:nth-child(3),.monthly-received-table td:nth-child(3){width:17%}
+  .monthly-received-table th:nth-child(4),.monthly-received-table td:nth-child(4){width:22%}
+  .monthly-received-table th:nth-child(5),.monthly-received-table td:nth-child(5){width:18%}
+  .monthly-received-table th:nth-child(6),.monthly-received-table td:nth-child(6){width:17%}
+}
 .row{display:flex;gap:8px}.row>*{flex:1}.row>button{flex:0 0 auto;padding:10px 16px}
 code{background:var(--bg);padding:1px 5px;border-radius:4px;word-break:break-all}
 #pin{min-width:0;font-family:system-ui,Arial,sans-serif;font-size:1.2rem;letter-spacing:.15em;color:#14292a;-webkit-text-fill-color:#14292a;background:#fff}
 @media (prefers-color-scheme:dark){#pin{color:#e6f0ee;-webkit-text-fill-color:#e6f0ee;background:#152626}}
 #go{border:1px solid var(--brand);border-radius:8px;padding:10px 16px;background:var(--brand);color:var(--bg);font-weight:700;cursor:pointer}
-@media(max-width:600px){
+@media screen and (max-width:600px){
   .scroll{overflow-x:visible}
   table{min-width:0;table-layout:fixed}
   thead{display:none}
@@ -86,6 +101,26 @@ code{background:var(--bg);padding:1px 5px;border-radius:4px;word-break:break-all
   table.category-table tbody tr:not(.summary) td:first-child{grid-column:auto}
   table.category-table tbody td[data-label]{text-align:right}
   tbody td[data-label]::before{content:attr(data-label);display:block;color:var(--mute);font-size:.75rem;font-weight:400}
+  .monthly-received-table tbody td[data-label="Last month due"],
+  .monthly-received-table tbody td[data-label="Current month"],
+  .monthly-received-table tbody td[data-label="Received this month"],
+  .monthly-received-table tbody td[data-label="Total due"]{text-align:right}
+  .monthly-received-table tbody td[data-label]::before{text-align:left}
+  .monthly-received-table tbody tr:not(.summary){grid-template-columns:minmax(0,1fr);gap:0}
+  .monthly-received-table tbody td.monthly-flat-cell{display:flex;grid-column:1/-1;align-items:baseline;gap:4px;padding:4px;border-bottom:1px solid var(--line)}
+  .monthly-received-table .monthly-mobile-owner{display:inline;font-weight:400}
+  .monthly-received-table tbody td[data-label="Owner name"]{display:none}
+  .monthly-received-table tbody td[data-label]:not([data-label="Owner name"]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:baseline;padding:6px 4px;border:0;text-align:left}
+  .monthly-received-table tbody td[data-label]::before{grid-column:1;text-align:left}
+  .monthly-received-table .monthly-report-value{display:block;width:100%;margin:0;text-align:right;white-space:nowrap}
+  .monthly-received-table .monthly-received-current{display:flex;justify-content:flex-end;align-items:baseline;gap:3px;width:100%;margin:0;white-space:nowrap}
+  .monthly-received-table tbody tr:not(.summary) td[data-label="Total due"]{border-top:1px solid var(--line);font-weight:700}
+  .monthly-received-table tbody tr.summary{display:block;padding:8px 0 0}
+  .monthly-received-table tbody tr.summary th:first-child{display:block;padding:4px;border-bottom:1px solid var(--line)}
+  .monthly-received-table tbody tr.summary th[data-label]{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:baseline;padding:6px 4px;text-align:left}
+  .monthly-received-table tbody tr.summary th[data-label]::before{content:attr(data-label);display:block;grid-column:1;color:var(--mute);font-size:.75rem;font-weight:400;text-align:left}
+  .monthly-received-table tbody tr.summary th[data-label]:not(:last-child){border-bottom:1px solid var(--line)}
+  .monthly-received-table tbody tr.summary th:empty{display:none}
   table.expense-items-table tbody td[data-label="Amount"]::before{display:none}
   table.category-table tbody td[data-label]::before{display:none}
   tbody tr.summary{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:8px 4px 0}
@@ -95,18 +130,34 @@ code{background:var(--bg);padding:1px 5px;border-radius:4px;word-break:break-all
 .nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .nav a{padding:6px 18px;border:1px solid var(--line);border-radius:20px;text-decoration:none;background:var(--card)}
 .nav a[aria-current=page]{background:var(--brand);color:var(--bg);border-color:var(--brand)}
+.manager-nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.manager-nav .btn{margin:0}
+.manager-nav .mute{margin-right:4px}
 .tag{font-size:.7rem;border:1px solid var(--warn);color:var(--warn);border-radius:10px;padding:0 6px;margin-left:6px}
 .pr{display:none}
 @media print{
   :root{--bg:#fff;--card:#fff;--ink:#000;--mute:#444;--line:#999;--brand:#000;--due:#000;--ok:#000;--warn:#000}
   body{background:#fff;color:#000;font-size:12px}
   .noprint,header{display:none!important}
-  .pr{display:block;margin-bottom:10px}
+  .pr{display:block;margin-bottom:6px;font-size:8pt;line-height:1.1}
+  .print-report-brand{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+  .print-report-brand img{width:44px;height:44px;object-fit:cover}
+  .print-report-brand b{display:block;font-size:14pt}
+  .print-report-brand div div{font-weight:700;font-size:11pt}
+  .print-report-period{font-weight:700;margin-bottom:4px}
+  .monthly-report-heading,.monthly-report-generated,.monthly-report-description{display:none!important}
   .wrap{max-width:none;padding:0}
   .card{border:0;padding:0}
   .scroll{overflow:visible}
   table{min-width:0}
-  th,td{padding:4px 6px;white-space:normal}
+  .monthly-received-table{width:100%;table-layout:fixed;font-size:9pt;line-height:1.08}
+  .monthly-received-current{display:flex;justify-content:flex-end;gap:3px}
+  .monthly-vacant-label{font-size:6.5pt}
+  .monthly-received-table tr.monthly-print-highlight>td{background-color:#fff2a8!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .monthly-received-table thead{display:table-header-group}
+  .monthly-received-table tr{break-inside:avoid;page-break-inside:avoid}
+  .monthly-received-table th,.monthly-received-table td{padding:1.2pt 2pt}
+  th,td{white-space:normal}
   .yr,.mo{break-inside:avoid;margin-bottom:16px}
   .total{font-size:1.4rem}
   .home-lists .grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}

@@ -7,8 +7,9 @@
 <title>Rituraj Regency – Manager</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=24">
 <style>
+@page{size:A4 portrait;margin:8mm}
 .f{margin:10px 0}.f label{display:block}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
 .ok-msg{color:var(--ok);font-weight:700}
@@ -20,7 +21,7 @@ a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
 <main id="app"><div class="card">Loading…</div></main>
 <footer class="site-footer noprint"><a href="privacy-terms.html#privacy">Privacy Policy</a><a href="privacy-terms.html#terms">Terms of Service</a></footer>
 </div>
-<script src="common.js?v=19"></script>
+<script src="common.js?v=24"></script>
 <script>
 /* ===== MANAGER CONFIG – paste your two values ===== */
 const OAUTH_CLIENT_ID   = '767215235271-4urt2ac6ogl7b5i74ehalce7a4helk3n.apps.googleusercontent.com';
@@ -180,6 +181,7 @@ const btnLabel = (verb, c) => `${verb} ${c.label}${c.name ? ' (' + c.name + ')' 
 
 /* ---------- Screens ---------- */
 function signInScreen(msg) {
+  document.title = 'Rituraj Regency – Manager';
   app.innerHTML = `<div class="card"><b>Manager sign-in</b>
     <p class="mute">Sign in with the Google account that has been given edit access to the maintenance sheet. Only those accounts can save entries.</p>
     <a class="btn" href="index.html">Maintenance</a> <a class="btn" href="expenses.html">Expenses</a>
@@ -194,7 +196,19 @@ function signOutManager() {
   auth.token = null; auth.exp = 0; auth.email = ''; auth.name = ''; auth.given = '';
   contacts = null; lastSaved = null; paymentRows = []; paymentRowsReady = false; location.hash = ''; signInScreen();
 }
+function managerNav() {
+  return `<div class="card manager-nav noprint"><span class="mute">Signed in as ${esc(auth.email)}</span>
+    <a class="btn" href="#">Manager home</a> <a class="btn" href="index.html">Maintenance</a> <a class="btn" href="expenses.html">Expenses</a>
+    <a class="btn" href="#payment">Record payment</a> <a class="btn" href="#record-expense">Record expense</a>
+    <a class="btn" href="#receipts">Past receipts</a> <a class="btn" href="#vacancy">Vacancy status</a>
+    <a class="btn" href="#monthly-received">Monthly Report</a> <button class="btn" id="out">Sign out</button></div>`;
+}
+function bindManagerNav() {
+  const button = $('out');
+  if (button) button.onclick = signOutManager;
+}
 function showManagerPage() {
+  document.title = location.hash === '#monthly-received' ? 'Rituraj Regency – Monthly Report' : 'Rituraj Regency – Manager';
   if (location.hash === '#receipts') pastReceiptsUI();
   else if (location.hash === '#record-expense') expenseUI();
   else if (location.hash === '#vacancy') vacancyUI();
@@ -202,14 +216,15 @@ function showManagerPage() {
   else mainUI();
 }
 async function vacancyUI() {
-  app.innerHTML = '<div class="card">Loading vacancy trackers…</div>';
+  app.innerHTML = managerNav() + '<div class="card">Loading vacancy trackers…</div>';
+  bindManagerNav();
   try {
     await loadVacancyData();
     const years = Object.keys(state.vacancyYears).map(Number).sort((a, b) => a - b);
     const currentYear = istNow().getUTCFullYear();
     const selectedYear = years.includes(currentYear) ? currentYear : years[years.length - 1];
     const yearOptions = years.map(year => `<option value="${year}" ${year === selectedYear ? 'selected' : ''}>${year}</option>`).join('');
-    app.innerHTML = `<div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="#payment">Record payment</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#receipts">Past receipts</a> <a class="btn" href="#">Manager home</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
+    app.innerHTML = `${managerNav()}
       <div class="card"><b>Update vacancy status</b>
         <p class="mute">Set this flat's status for one month. The spreadsheet uses this checkbox to calculate the vacant-flat charge (currently ₹500); this page does not edit the charge or maintenance formulas.</p>
         <p class="mute">Saving requires your manager account to have Editor access to the vacancy tracker workbook.</p>
@@ -220,7 +235,7 @@ async function vacancyUI() {
         <label class="f"><input id="vacancyCheck" type="checkbox"> Vacant for this month (applies the vacant-flat charge)</label>
         <button class="btn main" id="vacancySave">Save vacancy status</button><p id="vacancyMsg" aria-live="polite"></p>
       </div>`;
-    $('out').onclick = signOutManager;
+    bindManagerNav();
     const updateFlats = preferred => {
       const year = +$('vacancyYear').value, flats = state.vacancyYears[year].flats;
       const keys = Object.keys(flats).sort((a, b) => (parseInt(a) || 9999) - (parseInt(b) || 9999) || a.localeCompare(b));
@@ -273,16 +288,20 @@ async function vacancyUI() {
     updateFlats('');
     updateSelection();
   } catch (e) {
-    app.innerHTML = `<div class="card"><a href="#">← Manager home</a><p class="err">Could not load vacancy trackers: ${esc(e.message)}</p></div>`;
+    app.innerHTML = `${managerNav()}<div class="card"><p class="err">Could not load vacancy trackers: ${esc(e.message)}</p></div>`;
+    bindManagerNav();
   }
 }
 function mainUI() {
   const wy = Object.keys(state.years).map(Number).filter(y => y >= WRITE_FROM_YEAR).sort();
-  if (!wy.length) { app.innerHTML = '<div class="card err">No year tab from ' + WRITE_FROM_YEAR + ' onwards was found in the sheet.</div>'; return; }
+  if (!wy.length) {
+    app.innerHTML = managerNav() + '<div class="card err">No year tab from ' + WRITE_FROM_YEAR + ' onwards was found in the sheet.</div>';
+    bindManagerNav();
+    return;
+  }
   const now = istNow(), currentMonth = now.getUTCMonth(), cy = wy.includes(now.getUTCFullYear()) ? now.getUTCFullYear() : wy[wy.length - 1];
   const opts = (arr, sel) => arr.map(([v, t]) => `<option value="${v}" ${String(v) === String(sel) ? 'selected' : ''}>${esc(t)}</option>`).join('');
-  app.innerHTML = `
-    <div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="index.html">Maintenance</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#record-expense">Record expense</a> <a class="btn" href="#receipts">Past receipts</a> <a class="btn" href="#vacancy">Vacancy status</a> <a class="btn" href="#monthly-received">Monthly receipts</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
+  app.innerHTML = `${managerNav()}
     <div class="card"><b>Record a payment</b>
       <div class="f"><label class="mute" for="mFlat">Flat</label><select id="mFlat">${opts(flatKeys().map(f => [f, f]), '')}</select></div>
       <div class="two"><div class="f"><label class="mute" for="mYear">Year</label><select id="mYear">${opts(wy.map(y => [y, y]), cy)}</select></div>
@@ -295,7 +314,7 @@ function mainUI() {
       <button class="btn main" id="mSave">Save payment</button> <button class="btn wa-button" id="rcptPdf" disabled aria-describedby="rcptPdfMsg">${waContent('Share PDF Receipt')}</button>
       <p id="rcptPdfMsg" class="mute" aria-live="polite">Save a payment to enable PDF receipt sharing.</p><p id="mMsg"></p></div>
     <div id="rcpt"></div><div id="stmt"></div><div id="balanceVisibility"></div>`;
-  $('out').onclick = signOutManager;
+  bindManagerNav();
   const invalidateReceipt = () => { if (lastSaved) { lastSaved = null; rcptUI(); } };
   ['mFlat', 'mYear', 'mMonth'].forEach(id => $(id).onchange = () => { invalidateReceipt(); info(); if (id === 'mFlat') stmtUI(); });
   ['mAmt', 'mNote'].forEach(id => $(id).oninput = invalidateReceipt);
@@ -310,20 +329,20 @@ async function monthlyReceivedUI() {
   monthlyReportData = null;
   const now = istNow(), year = now.getUTCFullYear(), month = now.getUTCMonth();
   const period = MONFULL[month] + ' ' + year, yearData = state.years[year];
-  const header = `<div class="card noprint"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="#">Manager home</a> <a class="btn" href="#record-expense">Record expense</a> <a class="btn" href="#receipts">Past receipts</a> <button class="btn" id="out">Sign out</button></div>`;
-  const bindSignOut = () => { if ($('out')) $('out').onclick = signOutManager; };
+  const header = managerNav();
   if (!yearData) {
     app.innerHTML = header + `<div class="card err">The maintenance sheet for ${year} is not available, so the ${esc(period)} received report cannot be displayed.</div>`;
-    bindSignOut();
+    bindManagerNav();
     return;
   }
   const monthAvailable = Object.values(yearData.flats)[0]?.months.some(item => item.m === month);
   if (!monthAvailable) {
     app.innerHTML = header + `<div class="card err">The ${esc(period)} maintenance block was not found in the ${year} sheet. Check the month headings before sharing a report.</div>`;
-    bindSignOut();
+    bindManagerNav();
     return;
   }
   app.innerHTML = header + '<div class="card">Loading current month and vacancy status…</div>';
+  bindManagerNav();
   const activeHash = location.hash;
   let vacancyLoadError = '';
   try { await loadVacancyData(); }
@@ -336,7 +355,7 @@ async function monthlyReceivedUI() {
     const record = yearData.flats[flat], current = record.months.find(item => item.m === month);
     if (!current) {
       app.innerHTML = header + `<div class="card err">The ${esc(period)} maintenance values for Flat ${esc(flat)} were not found. Check the sheet before sharing a report.</div>`;
-      bindSignOut();
+      bindManagerNav();
       return;
     }
     const vacancyRecord = vacancyYear && vacancyYear.flats[flat];
@@ -371,17 +390,18 @@ async function monthlyReceivedUI() {
       : '';
   const money = value => value < 0 ? inr(value) + ' Cr' : inr(value);
   const generatedAt = stampTxt(istNow());
+  const reportNote = 'Current month is the billed amount; last month due is the balance carried into this month. A small VACANT label before the billed amount indicates that the flat is vacant in the current month.';
   monthlyReportData = { year, month, generatedAt, rows, totals };
   app.innerHTML = `${header}
     ${vacancyNotice}
     ${ownerNotice}
-    <div class="pr"><h1>Rituraj Regency – Monthly Maintenance Report</h1><div>${esc(period)} · Generated ${esc(generatedAt)} IST</div><div>Current month is the billed amount; last month due is the balance carried into this month. A VACANT stamp is shown beside the billed amount if flat is vacant on current month.</div></div>
-    <div class="card"><b>Maintenance Report · ${esc(period)}</b>
-    <p class="mute">Report generated ${esc(generatedAt)} IST</p>
-      <p class="mute">Current month is the billed amount; last month due is the balance carried into this month. A VACANT stamp is shown beside the billed amount if flat is vacant on current month.</p>
+    <div class="pr"><div class="print-report-brand"><img src="RR_logo.png" alt=""><div><b>Rituraj Regency</b><div>Monthly Maintenance Report</div></div></div><div class="print-report-period">${esc(period)} · Report generated ${esc(generatedAt)} IST</div><div>${esc(reportNote)}</div></div>
+    <div class="card"><b class="monthly-report-heading">Maintenance Report · ${esc(period)}</b>
+    <p class="mute monthly-report-generated">Report generated ${esc(generatedAt)} IST</p>
+      <p class="mute monthly-report-description">${esc(reportNote)}</p>
       ${rows.length ? `<div class="scroll"><table class="monthly-received-table"><thead><tr><th>Flat</th><th>Owner name</th><th>Last month due</th><th>Current month</th><th>Received this month</th><th>Total due</th></tr></thead><tbody>
-        ${rows.map(row => `<tr><td>${esc(row.flat)}</td><td data-label="Owner name">${esc(row.owner || '—')}</td><td data-label="Last month due">${money(row.lastMonthDue)}</td><td data-label="Current month">${money(row.billed)}${row.vacancy === 'Vacant' ? ' <span class="tag">VACANT</span>' : ''}</td><td data-label="Received this month">${money(row.received)}</td><td data-label="Total due"><b>${money(row.totalDue)}</b></td></tr>`).join('')}
-        <tr class="summary"><th>Total</th><th></th><th>${money(totals.lastMonthDue)}</th><th>${money(totals.billed)}</th><th>${money(totals.received)}</th><th>${money(totals.totalDue)}</th></tr>
+        ${rows.map(row => `<tr class="${row.totalDue > 5000 ? 'monthly-print-highlight' : ''}"><td class="monthly-flat-cell"><span>${esc(row.flat)}</span><span class="monthly-mobile-owner"> - ${esc(row.owner || '—')}</span></td><td data-label="Owner name">${esc(row.owner || '—')}</td><td data-label="Last month due"><span class="monthly-report-value">${money(row.lastMonthDue)}</span></td><td data-label="Current month"><span class="monthly-received-current"><span class="monthly-vacant-label${row.vacancy === 'Vacant' ? ' is-vacant' : ''}" ${row.vacancy === 'Vacant' ? 'aria-label="Vacant this month" title="Vacant this month"' : 'aria-hidden="true"'}>VACANT -</span><span class="monthly-received-amount">${money(row.billed)}</span></span></td><td data-label="Received this month"><span class="monthly-report-value">${money(row.received)}</span></td><td data-label="Total due"><b class="monthly-report-value">${money(row.totalDue)}</b></td></tr>`).join('')}
+        <tr class="summary"><th>Total</th><th></th><th data-label="Last month due"><span class="monthly-report-value">${money(totals.lastMonthDue)}</span></th><th data-label="Current month"><span class="monthly-received-current"><span class="monthly-vacant-label" aria-hidden="true">VACANT -</span><span class="monthly-received-amount">${money(totals.billed)}</span></span></th><th data-label="Received this month"><span class="monthly-report-value">${money(totals.received)}</span></th><th data-label="Total due"><span class="monthly-report-value">${money(totals.totalDue)}</span></th></tr>
       </tbody></table></div>` : '<p class="mute">No flat rows were found in this year’s maintenance sheet.</p>'}
       <div class="tabs noprint">
         <button class="btn" id="monthlyReceivedPrint" ${rows.length ? '' : 'disabled'}>Print / Save PDF</button>
@@ -389,7 +409,7 @@ async function monthlyReceivedUI() {
       </div>
       <p class="mute noprint" id="monthlyReceivedMsg" aria-live="polite">To send the PDF, choose WhatsApp from your device’s share sheet.</p>
     </div>`;
-  bindSignOut();
+  bindManagerNav();
   if (!rows.length) return;
   $('monthlyReceivedPrint').onclick = async () => {
     const button = $('monthlyReceivedPrint'), message = $('monthlyReceivedMsg');
@@ -448,7 +468,7 @@ async function refreshMonthlyReportForOutput() {
 }
 function expenseUI() {
   const now = istNow(), configured = state.titles.includes(EXPENSE_LOG_TAB);
-  app.innerHTML = `<div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="#payment">Record payment</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#receipts">Past receipts</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
+  app.innerHTML = `${managerNav()}
     <div class="card"><b>Record an expense</b>
       ${configured ? `<div class="two"><div class="f"><label class="mute" for="expenseDate">Date paid</label><input id="expenseDate" type="date" value="${isoDate(now)}"></div>
         <div class="f"><label class="mute" for="expenseMode">Payment mode</label><select id="expenseMode">${Object.keys(MODES).map(k => `<option value="${esc(k)}" ${k === 'UPI' ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div></div>
@@ -460,7 +480,7 @@ function expenseUI() {
         <button class="btn main" id="expenseSave">Save expense</button><p id="expenseMsg" aria-live="polite"></p>` :
         `<p class="err">The "${esc(EXPENSE_LOG_TAB)}" tab is missing. The sheet owner must create it with the headers listed in SETUP-manager.md before expenses can be recorded.</p>`}
     </div>`;
-  $('out').onclick = signOutManager;
+  bindManagerNav();
   if (configured) $('expenseSave').onclick = saveExpense;
 }
 function newExpenseSubmissionId() {
@@ -722,13 +742,13 @@ async function sharePastReceipt(record, button) {
   } finally { button.disabled = false; }
 }
 async function pastReceiptsUI() {
-  app.innerHTML = `<div class="card"><span class="mute">Signed in as ${esc(auth.email)}</span> <a class="btn" href="index.html">Maintenance</a> <a class="btn" href="expenses.html">Expenses</a> <a class="btn" href="#payment">Record payment</a> <a class="btn" href="#record-expense">Record expense</a> <button class="btn" id="out" style="float:right">Sign out</button></div>
+  app.innerHTML = `${managerNav()}
     <div class="card"><b>Past payment receipts</b>
       <p class="mute">Past receipt PDFs show the current sheet balance, not the balance on the original payment date. Negative balances are shown as advances.</p>
       <label class="mute" for="receiptSearch">Search by flat, receipt number or timestamp</label><input id="receiptSearch" type="search" autocomplete="off">
       <p id="receiptSummary" class="mute" aria-live="polite">Loading the Payments tab…</p></div>
     <div id="receiptResults"></div>`;
-  $('out').onclick = signOutManager;
+  bindManagerNav();
   let records = [];
   $('receiptSearch').oninput = () => renderPastReceipts(records);
   try {
