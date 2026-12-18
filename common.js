@@ -4,7 +4,7 @@ const SHEET_ID = '1kxkmBtF8P0JKE-ctl1lATdnSwieqT5xsckPjWfXKfW0';
 const REQUIRE_PIN = true;      // flats without a PIN row in the "Access" tab are blocked
 const EXCLUDED_FLATS = ['211', '503'];   // omitted from the home-page pending summary and all-flats monthly report
 const isExcludedFlat = flat => EXCLUDED_FLATS.includes(String(flat));
-const MAX_COLS = 'AZ', MAX_ROWS = 100;
+const MAX_COLS = 'CZ', MAX_ROWS = 150;
 /* ========================================= */
 
 /* SECURITY NOTE: The API key below is exposed in client-side code.
@@ -59,8 +59,13 @@ const hashPin = (flat, pin) => sha('rr|' + flat + '|' + pin);
 
 const state = { years: {}, access: {}, accessOk: false, sel: null, exp: {}, expSel: null, monthlyBalanceVisible: false, monthlyBalanceError: '' };
 
-/* API call - uses proxy if configured, falls back to direct API key */
+/* API call cache */
+const apiCache = new Map();
 async function api(path) {
+  // Return cached result if available
+  const cacheKey = path;
+  if (apiCache.has(cacheKey)) return apiCache.get(cacheKey);
+
   if (USE_PROXY) {
     // Use proxy for security - API key kept server-side in Google Apps Script
     const proxyPath = path.replace(/^\/?/, ''); // Remove leading slash
@@ -71,12 +76,16 @@ async function api(path) {
       try { const err = await r.json(); if (err.error) errorMsg = err.error; } catch(e) {}
       throw new Error(errorMsg + '. Check the proxy deployment and token at google-apps-script-proxy/README.md');
     }
-    return r.json();
+    const result = r.json();
+    apiCache.set(cacheKey, result);
+    return result;
   } else {
     // Fallback to direct API key (less secure, but works without proxy setup)
     const r = await fetch(API + path + (path.includes('?') ? '&' : '?') + 'key=' + API_KEY);
     if (!r.ok) throw new Error('Google Sheets returned ' + r.status + '. Check the sheet ID, API key and that the sheet is shared as "Anyone with the link – Viewer".');
-    return r.json();
+    const result = r.json();
+    apiCache.set(cacheKey, result);
+    return result;
   }
 }
 
