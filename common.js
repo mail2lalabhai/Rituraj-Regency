@@ -4,7 +4,7 @@ const SHEET_ID = '1kxkmBtF8P0JKE-ctl1lATdnSwieqT5xsckPjWfXKfW0';
 const REQUIRE_PIN = true;      // flats without a PIN row in the "Access" tab are blocked
 const EXCLUDED_FLATS = ['211', '503'];   // omitted from the home-page pending summary and all-flats monthly report
 const isExcludedFlat = flat => EXCLUDED_FLATS.includes(String(flat));
-const MAX_COLS = 'CZ', MAX_ROWS = 200;
+const MAX_COLS = 'AZ', MAX_ROWS = 100;
 /* ========================================= */
 
 /* SECURITY NOTE: The API key below is exposed in client-side code.
