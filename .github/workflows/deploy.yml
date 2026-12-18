@@ -1,0 +1,36 @@
+name: Build and Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inject API key from secrets
+        run: |
+          # Replace the placeholder API key with the actual key from secrets
+          if [ -n "${{ secrets.RR_MAIN_SHEETS_API_KEY }}" ]; then
+            sed -i "s|const API_KEY = 'YOUR_API_KEY_HERE';|const API_KEY = '${{ secrets.RR_MAIN_SHEETS_API_KEY }}';|g" common.js
+            echo "API key injected successfully"
+          else
+            echo "Warning: RR_MAIN_SHEETS_API_KEY secret not set"
+            echo "The API key in common.js will be used as-is"
+          fi
+
+      - name: Deploy to GitHub Pages
+        uses: peaceiris/actions-gh-pages@v3
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./
+          # Keep the existing files (don't overwrite CNAME, etc.)
+          keep_files: true
+          # Commit the injected changes
+          commit_message: "Deploy: Update API key from secrets [skip ci]"
