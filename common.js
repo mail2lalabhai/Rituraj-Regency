@@ -1,4 +1,3 @@
-
 /* ===== CONFIG – edit these lines ===== */
 const SHEET_ID = '1kxkmBtF8P0JKE-ctl1lATdnSwieqT5xsckPjWfXKfW0';
 const REQUIRE_PIN = true;      // flats without a PIN row in the "Access" tab are blocked
@@ -7,19 +6,15 @@ const isExcludedFlat = flat => EXCLUDED_FLATS.includes(String(flat));
 const MAX_COLS = 'CZ', MAX_ROWS = 150;
 /* ========================================= */
 
-/* SECURITY NOTE: The API key below is exposed in client-side code.
- * For production, set up the Google Apps Script proxy:
- * 1. Copy google-apps-script-proxy/Code.gs to script.google.com
- * 2. Configure API key in Script Properties
- * 3. Deploy as Web App with "Anyone" access
- * 4. Update USE_PROXY below to true and set PROXY_URL/PROXY_TOKEN
+/* SECURITY NOTE: The API key is now injected during deployment via GitHub Actions secrets.
+ * Set RR_MAIN_SHEETS_API_KEY in repository secrets → Actions secrets
+ * The workflow will inject the key during the build/deploy process.
+ * If building manually, replace this placeholder with your actual API key.
  */
-const API_KEY = 'AIzaSyDoz4N54mx1SU7m0TZHsbxlzF5YkgNhA9c';
-const USE_PROXY = true;  // Set to true after deploying the proxy
-const PROXY_URL = 'https://script.google.com/macros/s/AKfycbz9KwYMDpS0BHm1MW6xCxulerCH5b727nlcR9s9mZWJzPVaxixWkqBTnkhH1FKVNpLm/exec';
-const PROXY_TOKEN = 'rr-maint-proxy-2024-secure';
+const API_KEY = 'YOUR_API_KEY_HERE'; // Will be replaced by GitHub Actions workflow
+const USE_PROXY = false;  // Set to false for faster direct API access
 
-/* API URL for direct access (used when USE_PROXY is false) */
+/* API URL for direct access */
 const API = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;
 
 /* Expenses tab: items whose text contains any of these words get a "special" tag (still counted in totals) */
@@ -66,27 +61,12 @@ async function api(path) {
   const cacheKey = path;
   if (apiCache.has(cacheKey)) return apiCache.get(cacheKey);
 
-  if (USE_PROXY) {
-    // Use proxy for security - API key kept server-side in Google Apps Script
-    const proxyPath = path.replace(/^\/?/, ''); // Remove leading slash
-    const url = PROXY_URL + '?path=' + encodeURIComponent(proxyPath) + '&token=' + encodeURIComponent(PROXY_TOKEN);
-    const r = await fetch(url);
-    if (!r.ok) {
-      let errorMsg = 'Proxy error ' + r.status;
-      try { const err = await r.json(); if (err.error) errorMsg = err.error; } catch(e) {}
-      throw new Error(errorMsg + '. Check the proxy deployment and token at google-apps-script-proxy/README.md');
-    }
-    const result = r.json();
-    apiCache.set(cacheKey, result);
-    return result;
-  } else {
-    // Fallback to direct API key (less secure, but works without proxy setup)
-    const r = await fetch(API + path + (path.includes('?') ? '&' : '?') + 'key=' + API_KEY);
-    if (!r.ok) throw new Error('Google Sheets returned ' + r.status + '. Check the sheet ID, API key and that the sheet is shared as "Anyone with the link – Viewer".');
-    const result = r.json();
-    apiCache.set(cacheKey, result);
-    return result;
-  }
+  // Direct API key access (API key injected via GitHub Actions secrets)
+  const r = await fetch(API + path + (path.includes('?') ? '&' : '?') + 'key=' + API_KEY);
+  if (!r.ok) throw new Error('Google Sheets returned ' + r.status + '. Check the sheet ID, API key and that the sheet is shared as "Anyone with the link – Viewer".');
+  const result = r.json();
+  apiCache.set(cacheKey, result);
+  return result;
 }
 
 /* Parse one year sheet by reading its header labels, not fixed column numbers. */
