@@ -33,14 +33,8 @@ const app = $('app');
 const waIcon = '<svg class="wa-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#25D366" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2z"/><path fill="#fff" d="M16.4 13.6c-.2-.1-1.2-.6-1.4-.7s-.3-.1-.5.1l-.7.8c-.1.2-.3.2-.5.1-.2-.1-.9-.3-1.7-1-.6-.5-1-1.1-1.1-1.3-.1-.2 0-.3.1-.4l.3-.3c.1-.1.1-.2.2-.4.1-.1 0-.3 0-.4-.1-.1-.5-1.2-.7-1.6-.2-.4-.4-.3-.5-.3h-.4c-.1 0-.4.1-.6.3-.2.2-.8.8-.8 1.8s.8 2.1.9 2.2c.1.1 1.5 2.3 3.7 3.2.5.2.9.4 1.2.5.5.1 1 .1 1.3.1.4-.1 1.2-.5 1.4-1 .2-.5.2-.9.1-1-.1-.1-.2-.2-.4-.3z"/></svg>';
 const waContent = label => `${waIcon}<span>${esc(label)}</span>`;
 const setWaContent = (button, label) => { button.classList.add('wa-button'); button.innerHTML = waContent(label); };
-const navIconPaths = {
-  maintenance: '<path d="M4 21V4h16v17M9 8h2m2 0h2m-8 4h2m4 0h2m-8 4h2m4 0h2M10 21v-4h4v4"/>',
-  expenses: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6m-6 4h6m-6 4h2"/>',
-  manager: '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="5" rx="1"/><rect x="13" y="10" width="8" height="11" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/>'
-};
-const navIcon = name => `<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${navIconPaths[name]}</svg>`;
 function setNav(active) {
-  $('nav').innerHTML = `<a href="index.html" ${active === 'maint' ? 'aria-current="page"' : ''}>${navIcon('maintenance')}<span>Maintenance</span></a><a href="expenses.html" ${active === 'exp' ? 'aria-current="page"' : ''}>${navIcon('expenses')}<span>Expenses</span></a><a href="manager.html" ${active === 'manager' ? 'aria-current="page"' : ''}>${navIcon('manager')}<span>Manager</span></a>`;
+  $('nav').innerHTML = `<a href="index.html" ${active === 'maint' ? 'aria-current="page"' : ''}>Maintenance</a><a href="expenses.html" ${active === 'exp' ? 'aria-current="page"' : ''}>Expenses</a><a href="manager.html" ${active === 'manager' ? 'aria-current="page"' : ''}>Manager</a>`;
 }
 const inr = n => '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN');
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -370,7 +364,7 @@ function gate(flat, ok) {
 /* ---------- Shared: statement PDF helpers (libraries load on demand) ---------- */
 const SHARE_LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js', 'rr-fonts.js?v=1',
-  'rr-hindi-fonts.js?v=1', 'share-pdf.js?v=27'];
+  'rr-hindi-fonts.js?v=1', 'share-pdf.js?v=26'];
 const loadJs = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src.split('/').pop())); document.head.appendChild(s); });
 let shareLib = null;
 const loadShareLib = () => shareLib || (shareLib = (async () => { for (const u of SHARE_LIBS) await loadJs(u); })().catch(e => { shareLib = null; throw e; }));
