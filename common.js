@@ -1,11 +1,27 @@
 
 /* ===== CONFIG – edit these lines ===== */
 const SHEET_ID = '1kxkmBtF8P0JKE-ctl1lATdnSwieqT5xsckPjWfXKfW0';
-const API_KEY  = 'AIzaSyDoz4N54mx1SU7m0TZHsbxlzF5YkgNhA9c';
 const REQUIRE_PIN = true;      // flats without a PIN row in the "Access" tab are blocked
 const EXCLUDED_FLATS = ['211', '503'];   // omitted from the home-page pending summary and all-flats monthly report
 const isExcludedFlat = flat => EXCLUDED_FLATS.includes(String(flat));
 const MAX_COLS = 'CZ', MAX_ROWS = 200;
+/* ========================================= */
+
+/* SECURITY NOTE: The API key below is exposed in client-side code.
+ * For production, set up the Google Apps Script proxy:
+ * 1. Copy google-apps-script-proxy/Code.gs to script.google.com
+ * 2. Configure API key in Script Properties
+ * 3. Deploy as Web App with "Anyone" access
+ * 4. Update USE_PROXY below to true and set PROXY_URL/PROXY_TOKEN
+ */
+const API_KEY = 'AIzaSyDoz4N54mx1SU7m0TZHsbxlzF5YkgNhA9c';
+const USE_PROXY = true;  // Set to true after deploying the proxy
+const PROXY_URL = 'https://script.google.com/macros/s/AKfycbxoRnvQPH5MfA8UiwQM_V9GmfdcNqVwiM1qJso6ffs/dev';
+const PROXY_TOKEN = 'rr-maint-proxy-2024-secure';
+
+/* API URL for direct access (used when USE_PROXY is false) */
+const API = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;
+
 /* Expenses tab: items whose text contains any of these words get a "special" tag (still counted in totals) */
 const EXP_SPECIAL = ['tank 2','tanki','tank cover','tenk cover','tenk repair','lift drive','lift painting','nagar nigam','boring','old tank'];
 /* Category summary: first matching pattern wins; unmatched items go to "Other" */
@@ -21,7 +37,6 @@ const EXP_CATS = [
 ];
 /* ========================================= */
 
-const API = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;
 const MON = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
 const MONFULL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const EXPENSE_LOG_TAB = 'Expense Log';
@@ -44,10 +59,25 @@ const hashPin = (flat, pin) => sha('rr|' + flat + '|' + pin);
 
 const state = { years: {}, access: {}, accessOk: false, sel: null, exp: {}, expSel: null, monthlyBalanceVisible: false, monthlyBalanceError: '' };
 
+/* API call - uses proxy if configured, falls back to direct API key */
 async function api(path) {
-  const r = await fetch(API + path + (path.includes('?') ? '&' : '?') + 'key=' + API_KEY);
-  if (!r.ok) throw new Error('Google Sheets returned ' + r.status + '. Check the sheet ID, API key and that the sheet is shared as "Anyone with the link – Viewer".');
-  return r.json();
+  if (USE_PROXY) {
+    // Use proxy for security - API key kept server-side in Google Apps Script
+    const proxyPath = path.replace(/^\/?/, ''); // Remove leading slash
+    const url = PROXY_URL + '?path=' + encodeURIComponent(proxyPath) + '&token=' + encodeURIComponent(PROXY_TOKEN);
+    const r = await fetch(url);
+    if (!r.ok) {
+      let errorMsg = 'Proxy error ' + r.status;
+      try { const err = await r.json(); if (err.error) errorMsg = err.error; } catch(e) {}
+      throw new Error(errorMsg + '. Check the proxy deployment and token at google-apps-script-proxy/README.md');
+    }
+    return r.json();
+  } else {
+    // Fallback to direct API key (less secure, but works without proxy setup)
+    const r = await fetch(API + path + (path.includes('?') ? '&' : '?') + 'key=' + API_KEY);
+    if (!r.ok) throw new Error('Google Sheets returned ' + r.status + '. Check the sheet ID, API key and that the sheet is shared as "Anyone with the link – Viewer".');
+    return r.json();
+  }
 }
 
 /* Parse one year sheet by reading its header labels, not fixed column numbers. */
