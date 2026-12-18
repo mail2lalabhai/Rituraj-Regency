@@ -70,7 +70,9 @@ function signIn() {
 }
 /* Proxy for Sheets API reads - keeps API key hidden */
 async function proxyApi(path, opts = {}) {
-  const url = PROXY_URL + '?path=' + encodeURIComponent(path) + '&token=' + encodeURIComponent(PROXY_TOKEN);
+  // Remove leading slash if present
+  const proxyPath = path.replace(/^\/?/, '');
+  const url = PROXY_URL + '?path=' + encodeURIComponent(proxyPath) + '&token=' + encodeURIComponent(PROXY_TOKEN);
   const r = await fetch(url, opts);
   if (!r.ok) { let m = ''; try { m = (await r.json()).error; } catch(e) {} throw new Error(m || 'Proxy error ' + r.status); }
   return r.status === 204 ? null : r.json();
@@ -92,9 +94,11 @@ async function unifiedApi(url, opts = {}) {
 
   if (isRead && !isDrive) {
     // Route Sheets reads through proxy
-    const pathMatch = url.match(/spreadsheets\/.*$/);
+    // URL format: https://sheets.googleapis.com/v4/spreadsheets/{id}/...
+    // Extract the path after sheets.googleapis.com
+    const pathMatch = url.match(/sheets\.googleapis\.com\/(.+)$/);
     if (pathMatch) {
-      return proxyApi(pathMatch[0], opts);
+      return proxyApi(pathMatch[1], opts);  // Pass v4/spreadsheets/... to proxy
     }
   }
   // Writes and Drive operations go through OAuth
