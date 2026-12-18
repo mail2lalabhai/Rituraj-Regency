@@ -54,9 +54,9 @@ function doGet(e) {
     // Build the Sheets API URL
     let sheetsUrl = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID + '/' + path;
 
-    // Add API key as query parameter
+    // Add API key as query parameter - key should be appended directly, already properly encoded in path
     const separator = path.includes('?') ? '&' : '?';
-    sheetsUrl += separator + encodeURI('key=' + API_KEY);
+    sheetsUrl += separator + 'key=' + API_KEY;
 
     // Make the request with the API key
     const response = UrlFetchApp.fetch(sheetsUrl, {
@@ -96,9 +96,9 @@ function doPost(e) {
     // Build the Sheets API URL
     let sheetsUrl = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID + '/' + path;
 
-    // Add API key as query parameter
+    // Add API key as query parameter - key should be appended directly, already properly encoded in path
     const separator = path.includes('?') ? '&' : '?';
-    sheetsUrl += separator + encodeURI('key=' + API_KEY);
+    sheetsUrl += separator + 'key=' + API_KEY;
 
     // For POST requests, get the body from the request
     const postData = e.postData ? e.postData.contents : null;

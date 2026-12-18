@@ -16,7 +16,7 @@ const MAX_COLS = 'CZ', MAX_ROWS = 200;
  */
 const API_KEY = 'AIzaSyDoz4N54mx1SU7m0TZHsbxlzF5YkgNhA9c';
 const USE_PROXY = true;  // Set to true after deploying the proxy
-const PROXY_URL = 'https://script.google.com/macros/s/AKfycbxoRnvQPH5MfA8UiwQM_V9GmfdcNqVwiM1qJso6ffs/dev';
+const PROXY_URL = 'https://script.google.com/macros/s/AKfycbz9KwYMDpS0BHm1MW6xCxulerCH5b727nlcR9s9mZWJzPVaxixWkqBTnkhH1FKVNpLm/exec';
 const PROXY_TOKEN = 'rr-maint-proxy-2024-secure';
 
 /* API URL for direct access (used when USE_PROXY is false) */
