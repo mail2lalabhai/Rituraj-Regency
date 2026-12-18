@@ -1,13 +1,11 @@
 
 /* ===== CONFIG – edit these lines ===== */
 const SHEET_ID = '1kxkmBtF8P0JKE-ctl1lATdnSwieqT5xsckPjWfXKfW0';
+const API_KEY  = 'AIzaSyDoz4N54mx1SU7m0TZHsbxlzF5YkgNhA9c';
 const REQUIRE_PIN = true;      // flats without a PIN row in the "Access" tab are blocked
 const EXCLUDED_FLATS = ['211', '503'];   // omitted from the home-page pending summary and all-flats monthly report
 const isExcludedFlat = flat => EXCLUDED_FLATS.includes(String(flat));
 const MAX_COLS = 'CZ', MAX_ROWS = 200;
-/* Proxy configuration - protects the API key */
-const PROXY_URL = 'https://script.google.com/macros/s/AKfycbz9KwYMDpS0BHm1MW6xCxulerCH5b727nlcR9s9mZWJzPVaxixWkqBTnkhH1FKVNpLm/exec';
-const PROXY_TOKEN = 'rr-maint-proxy-2024-secure';
 /* Expenses tab: items whose text contains any of these words get a "special" tag (still counted in totals) */
 const EXP_SPECIAL = ['tank 2','tanki','tank cover','tenk cover','tenk repair','lift drive','lift painting','nagar nigam','boring','old tank'];
 /* Category summary: first matching pattern wins; unmatched items go to "Other" */
@@ -23,6 +21,7 @@ const EXP_CATS = [
 ];
 /* ========================================= */
 
+const API = 'https://sheets.googleapis.com/v4/spreadsheets/' + SHEET_ID;
 const MON = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
 const MONFULL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const EXPENSE_LOG_TAB = 'Expense Log';
@@ -52,15 +51,8 @@ const hashPin = (flat, pin) => sha('rr|' + flat + '|' + pin);
 const state = { years: {}, access: {}, accessOk: false, sel: null, exp: {}, expSel: null, monthlyBalanceVisible: false, monthlyBalanceError: '' };
 
 async function api(path) {
-  // Use proxy for security - API key is now hidden in the Apps Script
-  const proxyPath = path.replace(/^\/?/, ''); // Remove leading slash if present
-  const url = PROXY_URL + '?path=' + encodeURIComponent(proxyPath) + '&token=' + encodeURIComponent(PROXY_TOKEN);
-  const r = await fetch(url);
-  if (!r.ok) {
-    let errorMsg = 'Proxy error ' + r.status;
-    try { const err = await r.json(); if (err.error) errorMsg = err.error; } catch(e) {}
-    throw new Error(errorMsg + '. Check the proxy deployment and token.');
-  }
+  const r = await fetch(API + path + (path.includes('?') ? '&' : '?') + 'key=' + API_KEY);
+  if (!r.ok) throw new Error('Google Sheets returned ' + r.status + '. Check the sheet ID, API key and that the sheet is shared as "Anyone with the link – Viewer".');
   return r.json();
 }
 
