@@ -35,9 +35,6 @@ const SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googlea
 const MHI = ['जनवरी','फ़रवरी','मार्च','अप्रैल','मई','जून','जुलाई','अगस्त','सितंबर','अक्टूबर','नवंबर','दिसंबर'];
 const MODES = { Cash: ['Cash', 'नकद'], UPI: ['UPI', 'UPI'], Cheque: ['Cheque', 'चेक'], Other: ['Other', 'अन्य'] };
 const S = 'https://sheets.googleapis.com/v4/spreadsheets/';
-/* Proxy for secure read access - write operations still use Google OAuth */
-const PROXY_URL = 'https://script.google.com/macros/s/AKfycbz9KwYMDpS0BHm1MW6xCxulerCH5b727nlcR9s9mZWJzPVaxixWkqBTnkhH1FKVNpLm/exec';
-const PROXY_TOKEN = 'rr-maint-proxy-2024-secure';
 const colName = i => { let s = '', n = i + 1; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
 const p2 = n => String(n).padStart(2, '0');
 const istNow = () => new Date(Date.now() + 19800000);
@@ -68,17 +65,6 @@ function signIn() {
   if (!tokenClient) return Promise.reject(new Error('Google sign-in has not loaded yet. Check your internet and try again.'));
   return new Promise((ok, no) => { waiter = { ok, no }; tokenClient.requestAccessToken({ prompt: auth.token ? '' : 'select_account' }); });
 }
-/* Proxy for Sheets API reads - keeps API key hidden */
-async function proxyApi(path, opts = {}) {
-  // Remove leading slash if present
-  const proxyPath = path.replace(/^\/?/, '');
-  const url = PROXY_URL + '?path=' + encodeURIComponent(proxyPath) + '&token=' + encodeURIComponent(PROXY_TOKEN);
-  const r = await fetch(url, opts);
-  if (!r.ok) { let m = ''; try { m = (await r.json()).error; } catch(e) {} throw new Error(m || 'Proxy error ' + r.status); }
-  return r.status === 204 ? null : r.json();
-}
-
-/* OAuth-required API (writes, Drive operations) */
 async function tapi(url, opts = {}) {
   if (!auth.token || Date.now() > auth.exp) await signIn();
   const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + auth.token } });
@@ -86,33 +72,13 @@ async function tapi(url, opts = {}) {
   return r.status === 204 ? null : r.json();
 }
 
-/* Unified API - routes reads through proxy, writes through OAuth */
-async function unifiedApi(url, opts = {}) {
-  const method = opts.method || 'GET';
-  const isRead = method === 'GET';
-  const isDrive = url.includes('drive.google.com');
-
-  if (isRead && !isDrive) {
-    // Route Sheets reads through proxy
-    // URL format: https://sheets.googleapis.com/v4/spreadsheets/{id}/...
-    // Extract the path after sheets.googleapis.com
-    const pathMatch = url.match(/sheets\.googleapis\.com\/(.+)$/);
-    if (pathMatch) {
-      return proxyApi(pathMatch[1], opts);  // Pass v4/spreadsheets/... to proxy
-    }
-  }
-  // Writes and Drive operations go through OAuth
-  return tapi(url, opts);
-}
-
 /* ---------- Data ---------- */
 async function loadData() {
-  // Uses proxy for reads - no OAuth token needed
-  const meta = await unifiedApi(S + SHEET_ID + '?fields=sheets.properties.title');
+  const meta = await tapi(S + SHEET_ID + '?fields=sheets.properties.title');
   state.titles = meta.sheets.map(s => s.properties.title);
   const yrs = state.titles.filter(t => /^20\d\d$/.test(t)).sort();
   const q = yrs.map(t => 'ranges=' + encodeURIComponent("'" + t + "'!A1:" + MAX_COLS + MAX_ROWS)).join('&');
-  const d = await unifiedApi(S + SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&' + q);
+  const d = await tapi(S + SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&' + q);
   state.years = {};
   d.valueRanges.forEach((vr, i) => { const y = parseYear(yrs[i], vr.values || []); if (y) state.years[y.year] = y; });
 }
@@ -149,8 +115,7 @@ function parseVacancyYear(year, tab, rows) {
   return { year, tab, flats, monthCols };
 }
 async function loadVacancyData() {
-  // Uses proxy for reads - no OAuth token needed
-  const meta = await unifiedApi(S + VACANCY_SHEET_ID + '?fields=sheets.properties.title');
+  const meta = await tapi(S + VACANCY_SHEET_ID + '?fields=sheets.properties.title');
   const tabs = meta.sheets.map(sheet => sheet.properties.title)
     .map(title => ({ title, match: title.match(/^Vacancy_(20\d\d)$/i) }))
     .filter(sheet => sheet.match && Number(sheet.match[1]) >= WRITE_FROM_YEAR)
@@ -158,7 +123,7 @@ async function loadVacancyData() {
   if (!tabs.length) throw new Error('No Vacancy_YEAR tabs from ' + WRITE_FROM_YEAR + ' onward were found in the vacancy workbook.');
   const ranges = tabs.map(({ title }) => "'" + title + "'!A1:O200");
   const query = ranges.map(range => 'ranges=' + encodeURIComponent(range)).join('&');
-  const data = await unifiedApi(S + VACANCY_SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&' + query);
+  const data = await tapi(S + VACANCY_SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&' + query);
   state.vacancyYears = {};
   data.valueRanges.forEach((range, index) => {
     const year = Number(tabs[index].match[1]);
@@ -167,7 +132,7 @@ async function loadVacancyData() {
   });
 }
 async function loadPortalSettings() {
-  const d = await unifiedApi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + PORTAL_SETTINGS_TAB + "'!A1:B2") + '?valueRenderOption=UNFORMATTED_VALUE');
+  const d = await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + PORTAL_SETTINGS_TAB + "'!A1:B2") + '?valueRenderOption=UNFORMATTED_VALUE');
   return parsePortalSettings(d.values || []);
 }
 function monthlyBalanceVisibilityUI() {
@@ -199,7 +164,7 @@ function monthlyBalanceVisibilityUI() {
 }
 async function loadPaymentRows() {
   paymentRowsReady = false;
-  const d = await unifiedApi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + PAYMENTS_TAB + "'!A:M") + '?valueRenderOption=UNFORMATTED_VALUE');
+  const d = await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + PAYMENTS_TAB + "'!A:M") + '?valueRenderOption=UNFORMATTED_VALUE');
   paymentRows = d.values || [];
   paymentRowsReady = true;
   return paymentRows;
@@ -207,7 +172,7 @@ async function loadPaymentRows() {
 async function loadContacts() {
   contacts = null;
   if (/^PASTE/.test(CONTACTS_SHEET_ID)) return;
-  const d = await unifiedApi(S + CONTACTS_SHEET_ID + '/values/' + encodeURIComponent("'" + CONTACTS_TAB + "'!A1:F300") + '?valueRenderOption=UNFORMATTED_VALUE');
+  const d = await tapi(S + CONTACTS_SHEET_ID + '/values/' + encodeURIComponent("'" + CONTACTS_TAB + "'!A1:F300") + '?valueRenderOption=UNFORMATTED_VALUE');
   contacts = {};
   (d.values || []).forEach(r => { const f = String(r[0] ?? '').trim(); if (!f || norm(f) === 'flat') return; contacts[f] = { ownerName: String(r[1] ?? '').trim(), owner: phone(r[2]), tenantName: String(r[3] ?? '').trim(), tenant: phone(r[4]) }; });
 }
@@ -317,7 +282,7 @@ async function vacancyUI() {
       const msg = $('vacancyMsg'), button = $('vacancySave');
       msg.className = 'mute'; msg.textContent = 'Checking the current status…'; button.disabled = true;
       try {
-        const current = await unifiedApi(S + VACANCY_SHEET_ID + '/values/' + encodeURIComponent(range) + '?valueRenderOption=UNFORMATTED_VALUE');
+        const current = await tapi(S + VACANCY_SHEET_ID + '/values/' + encodeURIComponent(range) + '?valueRenderOption=UNFORMATTED_VALUE');
         const currentValue = vacancyFlag(cellVal(current), range);
         if (currentValue !== record.vacant[month]) {
           await loadVacancyData();
@@ -543,7 +508,7 @@ async function loadExpenseWriteData(year) {
   if (!tab) throw new Error('The "Expences_' + year + '" tab is missing.');
   const ranges = ["'" + EXPENSE_LOG_TAB + "'!A:L", "'" + tab + "'!A1:CZ" + EXPENSE_MAX_ROWS];
   const query = ranges.map(range => 'ranges=' + encodeURIComponent(range)).join('&');
-  const d = await unifiedApi(S + SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&' + query);
+  const d = await tapi(S + SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&' + query);
   const logRows = d.valueRanges[0].values || [], logColumns = expenseLogColumns(logRows);
   if (logColumns.mode === undefined) throw new Error('Add a "Mode" or "Payment Mode" column immediately after "Paid to/for" in the "' + EXPENSE_LOG_TAB + '" header row.');
   if (logColumns.annualcell === undefined) throw new Error('Add an "Annual Cell" column after "Comments" in the "' + EXPENSE_LOG_TAB + '" header row.');
@@ -617,7 +582,7 @@ function expenseRangeRow(range, tab, parsed, month) {
   return rowIndex;
 }
 async function readExpenseCell(range) {
-  const d = await unifiedApi(S + SHEET_ID + '/values/' + encodeURIComponent(range) + '?valueRenderOption=UNFORMATTED_VALUE');
+  const d = await tapi(S + SHEET_ID + '/values/' + encodeURIComponent(range) + '?valueRenderOption=UNFORMATTED_VALUE');
   return d.values && d.values[0] ? d.values[0] : [];
 }
 const expenseRowMatches = (row, entry) => String(row[1] ?? '').trim() === entry.paidBy &&
@@ -801,7 +766,7 @@ async function pastReceiptsUI() {
   let records = [];
   $('receiptSearch').oninput = () => renderPastReceipts(records);
   try {
-    const d = await unifiedApi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + PAYMENTS_TAB + "'!A:M") + '?valueRenderOption=UNFORMATTED_VALUE');
+    const d = await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + PAYMENTS_TAB + "'!A:M") + '?valueRenderOption=UNFORMATTED_VALUE');
     if (location.hash !== '#receipts') return;
     const parsed = parsePaymentRows(d.values || []);
     records = parsed.records;
@@ -871,7 +836,7 @@ async function save() {
     }
     const yearTab = state.years[year].tab || String(year);
     const recA = `'${yearTab}'!${colName(m.rc)}${f.row + 1}`, comA = `'${yearTab}'!${colName(m.cc)}${f.row + 1}`;
-    const cur = await unifiedApi(S + SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&ranges=' + encodeURIComponent(recA) + '&ranges=' + encodeURIComponent(comA));
+    const cur = await tapi(S + SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&ranges=' + encodeURIComponent(recA) + '&ranges=' + encodeURIComponent(comA));
     const curRec = num(cellVal(cur.valueRanges[0])), curCom = String(cellVal(cur.valueRanges[1])).trim();
     if (Math.abs(curRec - seen) > 0.5) { await loadData(); await loadPaymentRows(); info(); return fail('Someone else changed this cell (now ' + inr(curRec) + '). The page has been refreshed; please check and save again.'); }
     if (amt < curRec - 0.5 && !confirm('The new total (' + inr(amt) + ') is LOWER than the current ' + inr(curRec) + '. Save anyway?')) return fail('Not saved.');
