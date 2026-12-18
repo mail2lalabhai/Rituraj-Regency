@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rituraj Regency – Maintenance</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=14">
+</head>
+<body>
+<div class="wrap">
+<header><div class="site-brand"><img class="site-brand-logo" src="RR_logo.png" alt="Rituraj Regency logo"><h1>Rituraj Regency · Maintenance</h1></div><span class="mute" id="stamp"></span></header>
+<nav class="noprint nav" id="nav"></nav>
+<main id="app"><div class="card">Loading…</div></main>
+<footer class="site-footer noprint"><a href="privacy-terms.html#privacy">Privacy Policy</a><a href="privacy-terms.html#terms">Terms of Service</a></footer>
+</div>
+<script src="common.js?v=26"></script>
+<script>
+/* ---------- Home ---------- */
+function home() {
+  const ly = state.years[latestYear()];
+  const list = flatKeys().map(f => ({ f, due: ly.flats[f] ? ly.flats[f].due : 0 }));
+  const pending = list.filter(x => x.due > 0).sort((a, b) => b.due - a.due);
+  const counted = pending.filter(x => !isExcludedFlat(x.f));
+  const total = counted.reduce((s, x) => s + x.due, 0);
+  const cleared = list.filter(x => x.due <= 0);
+  app.innerHTML = `
+    <div class="pr"><h1>Rituraj Regency – Maintenance Status</h1><div>Year: ${latestYear()} · Printed ${new Date().toLocaleDateString('en-IN')}</div></div>
+    <div class="card"><div class="mute">Total pending, ${counted.length} flats</div><div class="total">${inr(total)}</div></div>
+    <div class="card noprint"><label for="pick" class="mute">View your flat's month-wise report</label>
+      <select id="pick"><option value="">Select flat number</option>${flatKeys().map(f => `<option>${esc(f)}</option>`).join('')}</select>
+      <button class="btn main" id="homePrt" style="margin-top:8px">Print / Save PDF</button></div>
+    <div class="home-lists">
+      <div class="card"><b>Flats with pending maintenance</b>
+        <div class="grid" style="margin-top:10px">${counted.map(x => `<button class="chip" data-f="${esc(x.f)}"><b>${/^\d+$/.test(x.f) ? 'Flat ' : ''}${esc(x.f)}</b><span>${inr(x.due)}</span></button>`).join('')}</div>
+      </div>
+      <div class="card"><b>Fully paid or in advance (${cleared.length} flats)</b>
+        ${cleared.length ? `<div class="grid" style="margin-top:10px">${cleared.map(x => `<button class="chip" data-f="${esc(x.f)}"><b>${/^\d+$/.test(x.f) ? 'Flat ' : ''}${esc(x.f)}</b>${x.due < 0 ? `<small>${inr(Math.abs(x.due))} advance</small>` : '<small class="ok">Fully paid</small>'}</button>`).join('')}</div>` : '<p class="mute">No flats are fully paid or in advance.</p>'}
+      </div>
+    </div>`;
+  $('pick').onchange = e => e.target.value && (location.hash = 'flat=' + encodeURIComponent(e.target.value));
+  $('homePrt').onclick = () => window.print();
+  app.querySelectorAll('.chip').forEach(b => b.onclick = () => location.hash = 'flat=' + encodeURIComponent(b.dataset.f));
+}
+
+/* ---------- Flat report: pick years with checkboxes, then print ---------- */
+function report(flat) {
+  const ys = Object.keys(state.years).map(Number).filter(y => state.years[y].flats[flat]).sort();
+  if (!ys.length) { app.innerHTML = '<p><a href="#">← All flats</a></p><div class="card">No records for this flat.</div>'; return; }
+  if (!state.sel || state.sel.flat !== flat) state.sel = { flat, years: new Set([ys[ys.length - 1]]) };
+  const sel = state.sel.years, chosen = ys.filter(y => sel.has(y));
+  const top = state.years[ys[ys.length - 1]].flats[flat];
+  const latest = state.years[latestYear()].flats[flat];
+  const due = latest ? latest.due : top.due;
+  let gB = 0, gP = 0;
+  const sections = chosen.map(y => {
+    const f = state.years[y].flats[flat];
+    const rows = f.months.filter(x => x.billed || x.rec || x.tank || x.comment);
+    const tR = rows.reduce((s, x) => s + x.rec + x.tank, 0), tB = rows.reduce((s, x) => s + x.billed, 0);
+    gB += tB; gP += tR;
+    return `<section class="yr card scroll"><h2>${y}${f.name ? ' · ' + esc(f.name) : ''}</h2>${rows.length ? `<table class="flat-report-table"><thead><tr><th>Month</th><th>Old due</th><th>Current month</th><th>Paid</th><th>Pending</th><th>Note</th></tr></thead><tbody>
+      ${rows.map(x => `<tr><td>${MONFULL[x.m].slice(0, 3)} ${y}</td><td data-label="Old due">${inr(x.old)}${x.old < 0 ? ' Cr' : ''}</td><td data-label="Current month">${inr(x.billed)}</td>
+        <td data-label="Paid">${inr(x.rec + x.tank)}</td><td data-label="Pending" class="${x.bal > 0 ? 'due' : 'ok'}">${x.bal < 0 ? inr(x.bal) + ' Cr' : inr(x.bal)}${x.mismatch !== undefined ? ` <span class="flag" title="Previous month closed at ${inr(x.mismatch)}, but this month opens differently.">⚠</span>` : ''}</td>
+        <td${x.tank || x.comment ? ' data-label="Note"' : ''} class="c${x.tank || x.comment ? '' : ' empty-note'}">${x.tank ? 'Incl. special tank levy. ' : ''}${esc(x.comment)}</td></tr>`).join('')}
+      <tr class="summary"><th>Year total</th><th></th><th>${inr(tB)}</th><th>${inr(tR)}</th><th></th><th></th></tr></tbody></table>`
+      : '<p class="mute">No bills or payments recorded for this year yet.</p>'}</section>`;
+  }).join('');
+  app.innerHTML = `<p class="noprint"><a href="#">← All flats</a></p>
+    <div class="pr"><h1>Rituraj Regency – Maintenance Statement</h1>
+      <div>Flat ${esc(flat)}${top.name ? ' · ' + esc(top.name) : ''} · Years: ${chosen.join(', ') || 'none'} · Printed ${new Date().toLocaleDateString('en-IN')}</div></div>
+    <div class="card"><div class="mute noprint">Flat ${esc(flat)}${top.name ? ' · ' + esc(top.name) : ''}</div>
+      <div class="mute">Pending now</div>
+      <div class="total ${due > 0 ? '' : 'ok'}">${due > 0 ? inr(due) : due < 0 ? inr(due) + ' advance' : 'Nil'}</div></div>
+    <div class="card noprint"><b>Select years to view or print</b>
+      <div class="tabs" role="group" aria-label="Years">${ys.map(y => `<label class="yb"><input type="checkbox" data-y="${y}" ${sel.has(y) ? 'checked' : ''}> ${y}</label>`).join('')}
+        <button class="btn" id="all">${chosen.length === ys.length ? 'Clear all' : 'Select all'}</button>
+        <button class="btn main" id="prt" ${chosen.length ? '' : 'disabled'}>Print / Save PDF</button>
+        <button class="btn wa-button" id="shr" ${chosen.length ? '' : 'disabled'}>${waContent('Share on WhatsApp')}</button></div></div>
+    ${sections || '<div class="card mute">Select at least one year.</div>'}
+    ${chosen.length > 1 ? `<div class="card"><b>Selected years: billed ${inr(gB)} · paid ${inr(gP)}</b></div>` : ''}
+    <p class="mute">Cr = credit (paid in advance). ⚠ means the opening balance does not match the previous month's closing balance; ask the committee to check.</p>`;
+  app.querySelectorAll('.yb input').forEach(cb => cb.onchange = () => { cb.checked ? sel.add(+cb.dataset.y) : sel.delete(+cb.dataset.y); report(flat); });
+  $('all').onclick = () => { chosen.length === ys.length ? sel.clear() : ys.forEach(y => sel.add(y)); report(flat); };
+  $('prt').onclick = () => window.print();
+  $('shr').onclick = async () => {
+    const b = $('shr');
+    try {
+      if (!window.rrSharePdf) { b.disabled = true; setWaContent(b, 'Preparing…'); await loadShareLib(); b.disabled = false; setWaContent(b, 'Tap again to share'); return; }
+      await window.rrSharePdf({ flat, name: top.name, due, years: reportData(flat, chosen) });
+      setWaContent(b, 'Share on WhatsApp');
+    } catch (e) {
+      b.disabled = false; setWaContent(b, 'Share on WhatsApp');
+      if (!e || e.name !== 'AbortError') alert('Could not share the PDF: ' + ((e && e.message) || e));
+    }
+  };
+  loadShareLib().catch(() => {});
+}
+
+/* ---------- Committee tool: #admin generates a PIN hash row for the "Access" tab ---------- */
+function admin() {
+  app.innerHTML = `<p><a href="#">← Back</a></p><div class="card"><b>Committee: create PIN entry</b>
+    <p class="mute">Paste the result into the "Access" tab: flat in column A, hash in column B. Use 6+ digit PINs.</p>
+    <div class="row"><input id="af" placeholder="Flat no." aria-label="Flat"><input id="ap" placeholder="PIN" aria-label="PIN"></div><p></p>
+    <button id="ag">Generate</button><p><code id="ao"></code></p></div>`;
+  $('ag').onclick = async () => { $('ao').textContent = $('af').value.trim() + '\t' + await hashPin($('af').value.trim(), $('ap').value.trim()); };
+}
+
+function route() {
+  if (location.hash === '#expenses') { location.replace('expenses.html'); return; }
+  if (location.hash === '#admin') return admin();
+  const m = location.hash.match(/^#flat=(.+)$/);
+  m ? gate(decodeURIComponent(m[1])) : home();
+}
+window.addEventListener('hashchange', route);
+setNav('maint');
+load(['years']).then(route).catch(e => { app.innerHTML = `<div class="card err">Could not load data. ${esc(e.message)}</div>`; });
+</script>
+</body>
+</html>

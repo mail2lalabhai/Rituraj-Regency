@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rituraj Regency – Expenses</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=14">
+</head>
+<body>
+<div class="wrap">
+<header><div class="site-brand"><img class="site-brand-logo" src="RR_logo.png" alt="Rituraj Regency logo"><h1>Rituraj Regency · Expenses</h1></div><span class="mute" id="stamp"></span></header>
+<nav class="noprint nav" id="nav"></nav>
+<main id="app"><div class="card">Loading…</div></main>
+<footer class="site-footer noprint"><a href="privacy-terms.html#privacy">Privacy Policy</a><a href="privacy-terms.html#terms">Terms of Service</a></footer>
+</div>
+<script src="common.js?v=26"></script>
+<script>
+/* ---------- Expenses: month-wise, year by year ---------- */
+let activeExpensesTab = 'expenses';
+function expensesTabBar() {
+  if (!state.monthlyBalanceVisible) return '';
+  return `<div class="card noprint"><div class="tabs" role="tablist" aria-label="Expense reports">
+    <button class="btn ${activeExpensesTab === 'expenses' ? 'main' : ''}" id="expensesTab" role="tab" aria-selected="${activeExpensesTab === 'expenses'}">Expenses</button>
+    ${state.monthlyBalanceVisible ? `<button class="btn ${activeExpensesTab === 'balance' ? 'main' : ''}" id="balanceTab" role="tab" aria-selected="${activeExpensesTab === 'balance'}">Monthly Balance</button>` : ''}
+  </div></div>`;
+}
+function monthlyBalanceSettingNotice() {
+  return state.monthlyBalanceError
+    ? '<div class="card err">Monthly Balance is unavailable because its manager setting could not be read. The expense report is still available; please ask a manager to check Portal Settings.</div>'
+    : '';
+}
+function bindExpensesTabs() {
+  if ($('expensesTab')) $('expensesTab').onclick = () => { activeExpensesTab = 'expenses'; expView(); };
+  if ($('balanceTab')) $('balanceTab').onclick = () => { activeExpensesTab = 'balance'; expView(); };
+}
+function monthlyBalanceHtml() {
+  const now = new Date(Date.now() + 19800000), currentYear = now.getUTCFullYear(), currentMonth = now.getUTCMonth();
+  const years = [...new Set([...Object.keys(state.years), ...Object.keys(state.exp)])]
+    .map(Number).filter(y => y >= 2025 && y <= currentYear).sort((a, b) => a - b);
+  if (!years.length) return '<div class="card">No monthly Cash in Hand values are available from 2025 onward.</div>';
+  const rows = [];
+  for (const year of years) {
+    const annual = state.years[year];
+    if (!annual || !annual.received) return `<div class="card err">Cannot display the Monthly Balance: the ${year} maintenance sheet has no Total row with monthly received amounts.</div>`;
+    if (!annual.cashInHand) return `<div class="card err">Cannot display the Monthly Balance: the ${year} maintenance sheet has no row labeled Cash in Hand.</div>`;
+    const lastMonth = year === currentYear ? currentMonth : 11;
+    for (let month = 0; month <= lastMonth; month++) {
+      if (annual.received[month] === undefined) return `<div class="card err">Cannot display the Monthly Balance: the Total row in ${year} is missing ${MONFULL[month]}.</div>`;
+      if (annual.cashInHand[month] === undefined) return `<div class="card err">Cannot display the Monthly Balance: the Cash in Hand row in ${year} is missing ${MONFULL[month]}.</div>`;
+      const expenses = state.exp[year] && state.exp[year].months[month]
+        ? state.exp[year].months[month].items.reduce((sum, item) => sum + item.amt, 0) : 0;
+      rows.push({ year, month, received: annual.received[month], expenses, cashInHand: annual.cashInHand[month] });
+    }
+  }
+  const money = n => (n < 0 ? '−' : '') + inr(n);
+  const status = n => n > 0 ? 'Available with society' : n < 0 ? 'Advance due to members' : 'Balanced';
+  return `<div class="pr"><h1>Rituraj Regency – Monthly Society Balance</h1><div>Printed ${new Date().toLocaleDateString('en-IN')}</div></div>
+    <div class="card"><h2>Monthly Society Balance</h2>
+      <p class="mute">Cash in hand is read directly from each maintenance sheet’s Cash in Hand row. Received totals and recorded expenses are shown for context; they are not used to calculate this value.</p>
+      <div class="scroll"><table><thead><tr><th>Month</th><th>Received</th><th>Expenses</th><th>Cash in hand (sheet)</th></tr></thead><tbody>
+        ${rows.map(r => `<tr><td>${MONFULL[r.month]} ${r.year}</td><td data-label="Received">${money(r.received)}</td><td data-label="Expenses">${money(r.expenses)}</td><td data-label="Cash in hand (sheet)"><b>${money(r.cashInHand)}</b><br><span class="${r.cashInHand < 0 ? 'due' : 'ok'}">${status(r.cashInHand)}</span></td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="mute">Positive values indicate funds available with the society; negative values indicate an advance due to members.</p>
+      <button class="btn noprint" id="balancePrint">Print / Save PDF</button></div>`;
+}
+function expView() {
+  const ys = Object.keys(state.exp).map(Number).filter(y => Object.values(state.exp[y].months).some(m => m.items.length)).sort();
+  if (!ys.length && !state.monthlyBalanceVisible) { app.innerHTML = monthlyBalanceSettingNotice() + '<div class="card">No expense records found.</div>'; return; }
+  if (state.monthlyBalanceVisible && activeExpensesTab === 'balance') {
+    app.innerHTML = expensesTabBar() + monthlyBalanceHtml();
+    bindExpensesTabs();
+    if ($('balancePrint')) $('balancePrint').onclick = () => window.print();
+    return;
+  }
+  if (!ys.length) {
+    app.innerHTML = expensesTabBar() + monthlyBalanceSettingNotice() + '<div class="card">No expense records found.</div>';
+    bindExpensesTabs();
+    return;
+  }
+  if (!state.expSel) state.expSel = new Set([ys[ys.length - 1]]);
+  const sel = state.expSel, chosen = ys.filter(y => sel.has(y));
+  const fm = v => (v < 0 ? '−' + inr(v) + ' Cr' : inr(v));
+  const special = n => EXP_SPECIAL.some(w => n.toLowerCase().includes(w));
+  const catOf = n => (EXP_CATS.find(([, re]) => re.test(n)) || ['Other'])[0];
+  let grand = 0;
+  const secs = chosen.map(y => {
+    const mo = state.exp[y].months;
+    const idx = Object.keys(mo).map(Number).filter(m => mo[m].items.length).sort((a, b) => a - b);
+    let yt = 0; const cats = {}, blocks = [];
+    for (let m = idx[0]; m <= idx[idx.length - 1]; m++) {
+      const d = mo[m];
+      if (!d || !d.items.length) { blocks.push(`<section class="mo card"><h2>${MONFULL[m]} ${y}</h2><p class="mute">No expenses entered yet.</p></section>`); continue; }
+      const t = d.items.reduce((s, x) => s + x.amt, 0); yt += t;
+      d.items.forEach(x => { const c = catOf(x.name); cats[c] = (cats[c] || 0) + x.amt; });
+      const bad = d.sheetTotal !== null && Math.abs(d.sheetTotal - t) > 0.5;
+      blocks.push(`<section class="mo card scroll"><h2>${MONFULL[m]} ${y}</h2><table class="expense-items-table"><thead><tr><th>Category</th><th>Note</th><th>Amount</th></tr></thead><tbody>
+        ${d.items.map(x => `<tr><td>${esc(x.name)}${special(x.name) ? '<span class="tag">special</span>' : ''}</td><td${x.comment ? ' data-label="Note"' : ''} class="c${x.comment ? '' : ' empty-note'}">${esc(x.comment)}</td><td data-label="Amount">${fm(x.amt)}</td></tr>`).join('')}
+        <tr class="summary"><th>Month total</th><th></th><th>${fm(t)}${bad ? ` <span class="flag" title="The sheet's own total for this month is ${inr(d.sheetTotal)}; the items add up to ${inr(t)}.">⚠</span>` : ''}</th></tr></tbody></table></section>`);
+    }
+    grand += yt;
+    const catRows = Object.entries(cats).sort((a, b) => b[1] - a[1]);
+    return `<h2 style="margin-top:18px">${y}</h2>
+      <section class="mo card scroll"><b>${y} by category</b><table class="category-table"><thead><tr><th>Category</th><th>Amount</th></tr></thead><tbody>
+        ${catRows.map(([c, v]) => `<tr><td>${esc(c)}</td><td data-label="Amount">${fm(v)}</td></tr>`).join('')}
+        <tr class="summary"><th>Year total</th><th>${fm(yt)}</th></tr></tbody></table></section>${blocks.join('')}`;
+  }).join('');
+  app.innerHTML = expensesTabBar() + monthlyBalanceSettingNotice() + `<div class="pr"><h1>Rituraj Regency – Expenses Statement</h1><div>Years: ${chosen.join(', ') || 'none'} · Printed ${new Date().toLocaleDateString('en-IN')}</div></div>
+    <div class="card noprint"><b>Select years to view or print</b>
+      <div class="tabs" role="group" aria-label="Years">${ys.map(y => `<label class="yb"><input type="checkbox" data-y="${y}" ${sel.has(y) ? 'checked' : ''}> ${y}</label>`).join('')}
+        <button class="btn" id="eall">${chosen.length === ys.length ? 'Clear all' : 'Select all'}</button>
+        <button class="btn main" id="eprt" ${chosen.length ? '' : 'disabled'}>Print / Save PDF</button></div></div>
+    ${secs || '<div class="card mute">Select at least one year.</div>'}
+    ${chosen.length > 1 ? `<div class="card"><b>Total for selected years: ${fm(grand)}</b></div>` : ''}
+    <p class="mute">Cr = credit (money back, reduces the total). "special" marks one-off items that are still included in the totals. ⚠ means the items do not add up to the total written in the sheet.</p>`;
+  bindExpensesTabs();
+  app.querySelectorAll('.yb input').forEach(cb => cb.onchange = () => { cb.checked ? sel.add(+cb.dataset.y) : sel.delete(+cb.dataset.y); expView(); });
+  $('eall').onclick = () => { chosen.length === ys.length ? sel.clear() : ys.forEach(y => sel.add(y)); expView(); };
+  $('eprt').onclick = () => window.print();
+}
+
+setNav('exp');
+load(['exp']).then(() => gate('EXPENSES', expView)).catch(e => { app.innerHTML = `<div class="card err">Could not load data. ${esc(e.message)}</div>`; });
+</script>
+</body>
+</html>

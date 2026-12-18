@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Rituraj Regency – Manager</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=25">
+<style>
+@page{size:A4 portrait;margin:8mm}
+.f{margin:10px 0}.f label{display:block}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
+.ok-msg{color:var(--ok);font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><div class="site-brand"><img class="site-brand-logo" src="RR_logo.png" alt="Rituraj Regency logo"><h1>Rituraj Regency · Manager</h1></div><span class="mute" id="stamp"></span></header>
+<main id="app"><div class="card">Loading…</div></main>
+<footer class="site-footer noprint"><a href="privacy-terms.html#privacy">Privacy Policy</a><a href="privacy-terms.html#terms">Terms of Service</a></footer>
+</div>
+<script src="common.js?v=26"></script>
+<script>
+/* ===== MANAGER CONFIG – paste your two values ===== */
+const OAUTH_CLIENT_ID   = '767215235271-4urt2ac6ogl7b5i74ehalce7a4helk3n.apps.googleusercontent.com';
+const CONTACTS_SHEET_ID = '14T_ZDs9u9CEuOpUTh7wlMDizjzh63uZsVj78mVZU0bQ';
+const VACANCY_SHEET_ID = SHEET_ID;
+const WRITE_FROM_YEAR = 2026;           // earlier year tabs are read-only here
+const PAYMENTS_TAB = 'Payments', CONTACTS_TAB = 'Contacts', DRIVE_FOLDER = 'RR Statements';
+const EXPENSE_MAX_ROWS = 1000;
+/* ================================================== */
+const SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile';
+const MHI = ['जनवरी','फ़रवरी','मार्च','अप्रैल','मई','जून','जुलाई','अगस्त','सितंबर','अक्टूबर','नवंबर','दिसंबर'];
+const MODES = { Cash: ['Cash', 'नकद'], UPI: ['UPI', 'UPI'], Cheque: ['Cheque', 'चेक'], Other: ['Other', 'अन्य'] };
+const S = 'https://sheets.googleapis.com/v4/spreadsheets/';
+const colName = i => { let s = '', n = i + 1; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
+const p2 = n => String(n).padStart(2, '0');
+const istNow = () => new Date(Date.now() + 19800000);
+const dTxt = d => p2(d.getUTCDate()) + '-' + MONFULL[d.getUTCMonth()].slice(0, 3) + '-' + String(d.getUTCFullYear()).slice(2);
+const stampTxt = d => dTxt(d) + ' ' + p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes());
+const isoDate = d => d.getUTCFullYear() + '-' + p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate());
+const isoToTxt = v => { const [y, m, d] = v.split('-').map(Number); return dTxt(new Date(Date.UTC(y, m - 1, d))); };
+const cellVal = vr => (vr.values && vr.values[0] && vr.values[0][0] !== undefined ? vr.values[0][0] : '');
+const duePair = d => [d > 0 ? inr(d) : d < 0 ? inr(d) + ' advance' : 'Nil', d > 0 ? inr(d) : d < 0 ? inr(d) + ' अग्रिम' : 'शून्य'];
+const phone = v => { const d = String(v ?? '').replace(/\D/g, ''); return d.length === 10 ? '91' + d : d.length === 12 && d.startsWith('91') ? d : d.length === 11 && d[0] === '0' ? '91' + d.slice(1) : ''; };
+const wa = (num, text) => 'https://wa.me/' + num + '?text=' + encodeURIComponent(text);
+
+/* ---------- Google sign-in ---------- */
+const auth = { token: null, exp: 0, email: '', name: '', given: '' };
+let tokenClient = null, waiter = null, contacts = null, lastSaved = null, seen = 0, paymentRows = [], paymentRowsReady = false, pendingExpenseId = null;
+let monthlyReportData = null;
+function gsiReady() { tokenClient = google.accounts.oauth2.initTokenClient({ client_id: OAUTH_CLIENT_ID, scope: SCOPES, callback: onToken }); }
+async function onToken(r) {
+  if (r.error) { waiter && waiter.no(new Error(r.error)); return; }
+  auth.token = r.access_token; auth.exp = Date.now() + (r.expires_in - 60) * 1000;
+  try {
+    const u = await (await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + auth.token } })).json();
+    auth.email = u.email || ''; auth.name = u.name || u.email || ''; auth.given = u.given_name || u.name || '';
+    waiter && waiter.ok();
+  } catch (e) { waiter && waiter.no(e); }
+}
+function signIn() {
+  if (!tokenClient) return Promise.reject(new Error('Google sign-in has not loaded yet. Check your internet and try again.'));
+  return new Promise((ok, no) => { waiter = { ok, no }; tokenClient.requestAccessToken({ prompt: auth.token ? '' : 'select_account' }); });
+}
+async function tapi(url, opts = {}) {
+  if (!auth.token || Date.now() > auth.exp) await signIn();
+  const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + auth.token } });
+  if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (e) {} throw new Error(r.status + ' ' + m); }
+  return r.status === 204 ? null : r.json();
+}
+
+/* ---------- Data ---------- */
+async function loadData() {
+  const meta = await tapi(S + SHEET_ID + '?fields=sheets.properties.title');
+  state.titles = meta.sheets.map(s => s.properties.title);
+  const yrs = state.titles.filter(t => /^20\d\d$/.test(t)).sort();
+  const q = yrs.map(t => 'ranges=' + encodeURIComponent("'" + t + "'!A1:" + MAX_COLS + MAX_ROWS)).join('&');
+  const d = await tapi(S + SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&' + q);
+  state.years = {};
+  d.valueRanges.forEach((vr, i) => { const y = parseYear(yrs[i], vr.values || []); if (y) state.years[y.year] = y; });
+}
+function vacancyFlag(value, cell) {
+  if (value === true || norm(value) === 'true') return true;
+  if (value === false || value == null || String(value).trim() === '' || norm(value) === 'false') return false;
+  throw new Error('Expected a TRUE/FALSE checkbox value in ' + cell + '.');
+}
+function parseVacancyYear(year, tab, rows) {
+  const headerRow = rows.findIndex(row => ['flatno', 'flatnumber'].includes(norm(row[1])));
+  if (headerRow < 0) throw new Error('Could not find the "Flat No." header in "' + tab + '".');
+  const headers = rows[headerRow], flatCol = headers.findIndex(value => ['flatno', 'flatnumber'].includes(norm(value)));
+  const namedCol = headers.findIndex(value => norm(value) === 'name');
+  const nameCol = namedCol >= 0 ? namedCol : flatCol - 1;
+  const monthCols = {};
+  headers.forEach((value, col) => {
+    const month = MON.indexOf(norm(value).slice(0, 3));
+    if (month >= 0) monthCols[month] = col;
+  });
+  if (Object.keys(monthCols).length !== 12) throw new Error('The "' + tab + '" tracker must include Jan through Dec columns.');
+  const flats = {};
+  for (let ri = headerRow + 1; ri < rows.length; ri++) {
+    const row = rows[ri], flat = String(row[flatCol] ?? '').trim();
+    if (!flat) continue;
+    if (flats[flat]) throw new Error('Flat ' + flat + ' appears more than once in "' + tab + '".');
+    const vacant = {};
+    Object.entries(monthCols).forEach(([month, col]) => {
+      const cell = "'" + tab + "'!" + colName(col) + (ri + 1);
+      vacant[month] = vacancyFlag(row[col], cell);
+    });
+    flats[flat] = { row: ri + 1, name: nameCol < 0 ? '' : String(row[nameCol] ?? '').trim(), vacant };
+  }
+  if (!Object.keys(flats).length) throw new Error('No flat rows were found in "' + tab + '".');
+  return { year, tab, flats, monthCols };
+}
+async function loadVacancyData() {
+  const meta = await tapi(S + VACANCY_SHEET_ID + '?fields=sheets.properties.title');
+  const tabs = meta.sheets.map(sheet => sheet.properties.title)
+    .map(title => ({ title, match: title.match(/^Vacancy_(20\d\d)$/i) }))
+    .filter(sheet => sheet.match && Number(sheet.match[1]) >= WRITE_FROM_YEAR)
+    .sort((a, b) => Number(a.match[1]) - Number(b.match[1]));
+  if (!tabs.length) throw new Error('No Vacancy_YEAR tabs from ' + WRITE_FROM_YEAR + ' onward were found in the vacancy workbook.');
+  const ranges = tabs.map(({ title }) => "'" + title + "'!A1:O200");
+  const query = ranges.map(range => 'ranges=' + encodeURIComponent(range)).join('&');
+  const data = await tapi(S + VACANCY_SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&' + query);
+  state.vacancyYears = {};
+  data.valueRanges.forEach((range, index) => {
+    const year = Number(tabs[index].match[1]);
+    const parsed = parseVacancyYear(year, tabs[index].title, range.values || []);
+    state.vacancyYears[year] = parsed;
+  });
+}
+async function loadPortalSettings() {
+  const d = await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + PORTAL_SETTINGS_TAB + "'!A1:B2") + '?valueRenderOption=UNFORMATTED_VALUE');
+  return parsePortalSettings(d.values || []);
+}
+function monthlyBalanceVisibilityUI() {
+  const host = $('balanceVisibility');
+  if (!state.titles.includes(PORTAL_SETTINGS_TAB)) {
+    host.innerHTML = `<div class="card"><b>Monthly Balance visibility</b><p class="mute">Create the "${PORTAL_SETTINGS_TAB}" tab as described in SETUP-manager.md to enable this setting.</p></div>`;
+    return;
+  }
+  host.innerHTML = `<div class="card"><b>Monthly Balance visibility</b>
+    <label class="mute" for="showMonthlyBalance"><input id="showMonthlyBalance" type="checkbox" disabled> Show Monthly Balance tab on the resident Expenses page</label>
+    <p id="balanceVisibilityMsg" class="mute" aria-live="polite">Loading setting…</p>
+    <p class="mute">This controls display only; it does not restrict access to the underlying shared sheet.</p></div>`;
+  const toggle = $('showMonthlyBalance'), msg = $('balanceVisibilityMsg');
+  loadPortalSettings().then(enabled => {
+    toggle.checked = enabled; toggle.disabled = false;
+    toggle.onchange = async () => {
+      const desired = toggle.checked;
+      toggle.disabled = true; msg.className = 'mute'; msg.textContent = 'Saving setting…';
+      try {
+        await updateExpenseCell("'" + PORTAL_SETTINGS_TAB + "'!B2", [desired]);
+        msg.className = 'ok-msg'; msg.textContent = desired ? 'Monthly Balance is enabled. Reload the resident Expenses page to see it.' : 'Monthly Balance is disabled. Reload the resident Expenses page to hide it.';
+      } catch (e) {
+        toggle.checked = !desired; msg.className = 'err'; msg.textContent = 'Could not save visibility setting: ' + e.message;
+      } finally { toggle.disabled = false; }
+    };
+  }).catch(e => {
+    msg.className = 'err'; msg.textContent = 'Could not load visibility setting: ' + e.message;
+  });
+}
+async function loadPaymentRows() {
+  paymentRowsReady = false;
+  const d = await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + PAYMENTS_TAB + "'!A:M") + '?valueRenderOption=UNFORMATTED_VALUE');
+  paymentRows = d.values || [];
+  paymentRowsReady = true;
+  return paymentRows;
+}
+async function loadContacts() {
+  contacts = null;
+  if (/^PASTE/.test(CONTACTS_SHEET_ID)) return;
+  const d = await tapi(S + CONTACTS_SHEET_ID + '/values/' + encodeURIComponent("'" + CONTACTS_TAB + "'!A1:F300") + '?valueRenderOption=UNFORMATTED_VALUE');
+  contacts = {};
+  (d.values || []).forEach(r => { const f = String(r[0] ?? '').trim(); if (!f || norm(f) === 'flat') return; contacts[f] = { ownerName: String(r[1] ?? '').trim(), owner: phone(r[2]), tenantName: String(r[3] ?? '').trim(), tenant: phone(r[4]) }; });
+}
+const contactsFor = flat => { const c = contacts && contacts[flat]; if (!c) return []; return [c.owner && { label: 'Owner', name: c.ownerName, num: c.owner }, c.tenant && { label: 'Tenant', name: c.tenantName, num: c.tenant }].filter(Boolean); };
+const btnLabel = (verb, c) => `${verb} ${c.label}${c.name ? ' (' + c.name + ')' : ''} …${c.num.slice(-4)}`;
+
+/* ---------- Screens ---------- */
+function signInScreen(msg) {
+  document.title = 'Rituraj Regency – Manager';
+  app.innerHTML = `<div class="card"><b>Manager sign-in</b>
+    <p class="mute">Sign in with the Google account that has been given edit access to the maintenance sheet. Only those accounts can save entries.</p>
+    <a class="btn" href="index.html">Maintenance</a> <a class="btn" href="expenses.html">Expenses</a>
+    <button class="btn main" id="si">Sign in with Google</button><p id="siMsg" class="err">${esc(msg || '')}</p></div>`;
+  $('si').onclick = async () => {
+    try { $('si').disabled = true; await signIn(); $('siMsg').textContent = 'Loading data…'; await loadData(); await loadPaymentRows(); try { await loadContacts(); } catch (e) { contacts = null; state.contactsErr = e.message; } showManagerPage(); loadShareLib().catch(() => {}); }
+    catch (e) { signInScreen('Sign-in or loading failed: ' + e.message); }
+  };
+}
+function signOutManager() {
+  if (auth.token && window.google) google.accounts.oauth2.revoke(auth.token, () => {});
+  auth.token = null; auth.exp = 0; auth.email = ''; auth.name = ''; auth.given = '';
+  contacts = null; lastSaved = null; paymentRows = []; paymentRowsReady = false; location.hash = ''; signInScreen();
+}
+const managerIconPaths = {
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  dashboard: '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="5" rx="1"/><rect x="13" y="10" width="8" height="11" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/>',
+  maintenance: '<path d="M4 21V4h16v17M9 8h2m2 0h2m-8 4h2m4 0h2m-8 4h2m4 0h2M10 21v-4h4v4"/>',
+  expenses: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6m-6 4h6m-6 4h2"/>',
+  payment: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18m-14 5h4"/>',
+  newExpense: '<path d="M8 3H5v18h14V6l-3-3h-2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M12 10v6m-3-3h6"/>',
+  receipts: '<path d="M7 3h10v18l-3-2-2 2-2-2-3 2zM9 8h6m-6 4h3"/><circle cx="17" cy="17" r="4"/><path d="M17 15v2l1 1"/>',
+  vacancy: '<path d="m3 10 9-7 9 7M5 9v12h14V9m-7 2v4"/><circle cx="12" cy="18" r=".5"/>',
+  report: '<path d="M3 21h18M6 17v-6m6 6V5m6 12V9"/>',
+  logout: '<path d="M10 17l5-5-5-5m5 5H3"/><path d="M12 3h8v18h-8"/>'
+};
+const managerNavIcon = name => `<svg class="manager-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${managerIconPaths[name]}</svg>`;
+const managerNavLink = (href, label, icon) => `<a class="btn" href="${href}">${managerNavIcon(icon)}<span>${label}</span></a>`;
+function managerNav() {
+  return `<div class="card manager-nav noprint"><span class="mute manager-signed-in">${managerNavIcon('user')}<span>Signed in as ${esc(auth.email)}</span></span>
+    ${managerNavLink('#', 'Manager home', 'dashboard')} ${managerNavLink('index.html', 'Maintenance', 'maintenance')} ${managerNavLink('expenses.html', 'Expenses', 'expenses')}
+    ${managerNavLink('#payment', 'Record payment', 'payment')} ${managerNavLink('#record-expense', 'Record expense', 'newExpense')}
+    ${managerNavLink('#receipts', 'Past receipts', 'receipts')} ${managerNavLink('#vacancy', 'Vacancy status', 'vacancy')}
+    ${managerNavLink('#monthly-received', 'Monthly Report', 'report')} <button class="btn" id="out">${managerNavIcon('logout')}<span>Sign out</span></button></div>`;
+}
+function bindManagerNav() {
+  const button = $('out');
+  if (button) button.onclick = signOutManager;
+}
+function showManagerPage() {
+  document.title = location.hash === '#monthly-received' ? 'Rituraj Regency – Monthly Report' : 'Rituraj Regency – Manager';
+  if (location.hash === '#receipts') pastReceiptsUI();
+  else if (location.hash === '#record-expense') expenseUI();
+  else if (location.hash === '#vacancy') vacancyUI();
+  else if (location.hash === '#monthly-received') monthlyReceivedUI();
+  else mainUI();
+}
+async function vacancyUI() {
+  app.innerHTML = managerNav() + '<div class="card">Loading vacancy trackers…</div>';
+  bindManagerNav();
+  try {
+    await loadVacancyData();
+    const years = Object.keys(state.vacancyYears).map(Number).sort((a, b) => a - b);
+    const currentYear = istNow().getUTCFullYear();
+    const selectedYear = years.includes(currentYear) ? currentYear : years[years.length - 1];
+    const yearOptions = years.map(year => `<option value="${year}" ${year === selectedYear ? 'selected' : ''}>${year}</option>`).join('');
+    app.innerHTML = `${managerNav()}
+      <div class="card"><b>Update vacancy status</b>
+        <p class="mute">Set this flat's status for one month. The spreadsheet uses this checkbox to calculate the vacant-flat charge (currently ₹500); this page does not edit the charge or maintenance formulas.</p>
+        <p class="mute">Saving requires your manager account to have Editor access to the vacancy tracker workbook.</p>
+        <div class="two"><div class="f"><label class="mute" for="vacancyYear">Year</label><select id="vacancyYear">${yearOptions}</select></div>
+          <div class="f"><label class="mute" for="vacancyMonth">Month</label><select id="vacancyMonth">${MONFULL.map((month, i) => `<option value="${i}">${month}</option>`).join('')}</select></div></div>
+        <div class="f"><label class="mute" for="vacancyFlat">Flat</label><select id="vacancyFlat"></select></div>
+        <div id="vacancyInfo" class="mute"></div>
+        <label class="f"><input id="vacancyCheck" type="checkbox"> Vacant for this month (applies the vacant-flat charge)</label>
+        <button class="btn main" id="vacancySave">Save vacancy status</button><p id="vacancyMsg" aria-live="polite"></p>
+      </div>`;
+    bindManagerNav();
+    const updateFlats = preferred => {
+      const year = +$('vacancyYear').value, flats = state.vacancyYears[year].flats;
+      const keys = Object.keys(flats).sort((a, b) => (parseInt(a) || 9999) - (parseInt(b) || 9999) || a.localeCompare(b));
+      $('vacancyFlat').innerHTML = '<option value="">Select flat</option>' +
+        keys.map(flat => `<option value="${esc(flat)}" ${flat === preferred ? 'selected' : ''}>${esc(flat)}${flats[flat].name ? ' · ' + esc(flats[flat].name) : ''}</option>`).join('');
+      if (!keys.includes(preferred)) $('vacancyFlat').value = '';
+    };
+    const updateSelection = () => {
+      const year = +$('vacancyYear').value, month = +$('vacancyMonth').value, flat = $('vacancyFlat').value;
+      const tracker = state.vacancyYears[year], record = tracker.flats[flat];
+      $('vacancyMsg').textContent = '';
+      $('vacancyCheck').disabled = !record;
+      $('vacancySave').disabled = !record;
+      if (!record) {
+        $('vacancyInfo').textContent = 'Select a flat to view its current status.';
+        $('vacancyCheck').checked = false;
+        return;
+      }
+      $('vacancyCheck').checked = record.vacant[month];
+      $('vacancyInfo').textContent = `${record.name ? record.name + ' · ' : ''}${MONFULL[month]} ${year} · ${record.vacant[month] ? 'Currently vacant' : 'Currently occupied'}`;
+    };
+    $('vacancyYear').onchange = () => { updateFlats(''); updateSelection(); };
+    $('vacancyMonth').onchange = updateSelection;
+    $('vacancyFlat').onchange = updateSelection;
+    $('vacancySave').onclick = async () => {
+      const year = +$('vacancyYear').value, month = +$('vacancyMonth').value, flat = $('vacancyFlat').value;
+      const tracker = state.vacancyYears[year], record = tracker.flats[flat], desired = $('vacancyCheck').checked;
+      if (!record || year < WRITE_FROM_YEAR) return;
+      const range = "'" + tracker.tab + "'!" + colName(tracker.monthCols[month]) + record.row;
+      const msg = $('vacancyMsg'), button = $('vacancySave');
+      msg.className = 'mute'; msg.textContent = 'Checking the current status…'; button.disabled = true;
+      try {
+        const current = await tapi(S + VACANCY_SHEET_ID + '/values/' + encodeURIComponent(range) + '?valueRenderOption=UNFORMATTED_VALUE');
+        const currentValue = vacancyFlag(cellVal(current), range);
+        if (currentValue !== record.vacant[month]) {
+          await loadVacancyData();
+          updateSelection();
+          throw new Error('This checkbox was changed elsewhere. The latest status has been loaded; review it and save again if needed.');
+        }
+        await tapi(S + VACANCY_SHEET_ID + '/values/' + encodeURIComponent(range) + '?valueInputOption=RAW', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values: [[desired]] })
+        });
+        record.vacant[month] = desired;
+        updateSelection();
+        msg.className = 'ok-msg'; msg.textContent = 'Saved. The workbook will recalculate the charge from this vacancy status.';
+      } catch (e) {
+        msg.className = 'err'; msg.textContent = 'Could not save vacancy status: ' + e.message;
+      } finally { button.disabled = false; }
+    };
+    updateFlats('');
+    updateSelection();
+  } catch (e) {
+    app.innerHTML = `${managerNav()}<div class="card"><p class="err">Could not load vacancy trackers: ${esc(e.message)}</p></div>`;
+    bindManagerNav();
+  }
+}
+function mainUI() {
+  const wy = Object.keys(state.years).map(Number).filter(y => y >= WRITE_FROM_YEAR).sort();
+  if (!wy.length) {
+    app.innerHTML = managerNav() + '<div class="card err">No year tab from ' + WRITE_FROM_YEAR + ' onwards was found in the sheet.</div>';
+    bindManagerNav();
+    return;
+  }
+  const now = istNow(), currentMonth = now.getUTCMonth(), cy = wy.includes(now.getUTCFullYear()) ? now.getUTCFullYear() : wy[wy.length - 1];
+  const opts = (arr, sel) => arr.map(([v, t]) => `<option value="${v}" ${String(v) === String(sel) ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  app.innerHTML = `${managerNav()}
+    <div class="card"><b>Record a payment</b>
+      <div class="f"><label class="mute" for="mFlat">Flat</label><select id="mFlat">${opts(flatKeys().map(f => [f, f]), '')}</select></div>
+      <div class="two"><div class="f"><label class="mute" for="mYear">Year</label><select id="mYear">${opts(wy.map(y => [y, y]), cy)}</select></div>
+        <div class="f"><label class="mute" for="mMonth">Month</label><select id="mMonth">${opts(MONFULL.map((m, i) => [i, m]), currentMonth)}</select></div></div>
+      <div id="mInfo" class="mute"></div>
+      <div class="f"><label class="mute" for="mAmt">New total received for maintenance this month (₹) – replaces the current value</label><input id="mAmt" type="number" inputmode="decimal" min="0" step="any"></div>
+      <div class="two"><div class="f"><label class="mute" for="mMode">Mode</label><select id="mMode">${opts(Object.keys(MODES).map(k => [k, k]), 'UPI')}</select></div>
+        <div class="f"><label class="mute" for="mDate">Date paid</label><input id="mDate" type="date" value="${isoDate(now)}"></div></div>
+      <div class="f"><label class="mute" for="mNote">Note (shown publicly in the flat report)</label><input id="mNote" maxlength="80"></div>
+      <button class="btn main" id="mSave">Save payment</button> <button class="btn wa-button" id="rcptPdf" disabled aria-describedby="rcptPdfMsg">${waContent('Share PDF Receipt')}</button>
+      <p id="rcptPdfMsg" class="mute" aria-live="polite">Save a payment to enable PDF receipt sharing.</p><p id="mMsg"></p></div>
+    <div id="rcpt"></div><div id="stmt"></div><div id="balanceVisibility"></div>`;
+  bindManagerNav();
+  const invalidateReceipt = () => { if (lastSaved) { lastSaved = null; rcptUI(); } };
+  ['mFlat', 'mYear', 'mMonth'].forEach(id => $(id).onchange = () => { invalidateReceipt(); info(); if (id === 'mFlat') stmtUI(); });
+  ['mAmt', 'mNote'].forEach(id => $(id).oninput = invalidateReceipt);
+  ['mMode', 'mDate'].forEach(id => $(id).onchange = invalidateReceipt);
+  $('mSave').onclick = save;
+  $('rcptPdf').onclick = shareReceiptPdf;
+  rcptUI();
+  info(); stmtUI();
+  monthlyBalanceVisibilityUI();
+}
+async function monthlyReceivedUI() {
+  monthlyReportData = null;
+  const now = istNow(), year = now.getUTCFullYear(), month = now.getUTCMonth();
+  const period = MONFULL[month] + ' ' + year, yearData = state.years[year];
+  const header = managerNav();
+  if (!yearData) {
+    app.innerHTML = header + `<div class="card err">The maintenance sheet for ${year} is not available, so the ${esc(period)} received report cannot be displayed.</div>`;
+    bindManagerNav();
+    return;
+  }
+  const monthAvailable = Object.values(yearData.flats)[0]?.months.some(item => item.m === month);
+  if (!monthAvailable) {
+    app.innerHTML = header + `<div class="card err">The ${esc(period)} maintenance block was not found in the ${year} sheet. Check the month headings before sharing a report.</div>`;
+    bindManagerNav();
+    return;
+  }
+  app.innerHTML = header + '<div class="card">Loading current month and vacancy status…</div>';
+  bindManagerNav();
+  const activeHash = location.hash;
+  let vacancyLoadError = '';
+  try { await loadVacancyData(); }
+  catch (e) { vacancyLoadError = e.message; }
+  if (activeHash === '#monthly-received' && location.hash !== activeHash) return;
+  const vacancyYear = !vacancyLoadError && state.vacancyYears ? state.vacancyYears[year] : null;
+  const keys = flatKeys().filter(flat => !isExcludedFlat(flat) && yearData.flats[flat]);
+  const rows = [];
+  for (const flat of keys) {
+    const record = yearData.flats[flat], current = record.months.find(item => item.m === month);
+    if (!current) {
+      app.innerHTML = header + `<div class="card err">The ${esc(period)} maintenance values for Flat ${esc(flat)} were not found. Check the sheet before sharing a report.</div>`;
+      bindManagerNav();
+      return;
+    }
+    const vacancyRecord = vacancyYear && vacancyYear.flats[flat];
+    const vacancy = vacancyLoadError ? 'Unavailable'
+      : !vacancyYear || !vacancyRecord ? 'Not tracked'
+        : vacancyRecord.vacant[month] ? 'Vacant' : 'Occupied';
+    rows.push({
+      flat, owner: contacts && contacts[flat] ? contacts[flat].ownerName : '',
+      lastMonthDue: current.old, billed: current.billed,
+      received: current.rec, totalDue: record.due, vacancy
+    });
+  }
+  const totals = rows.reduce((sum, row) => ({
+    lastMonthDue: sum.lastMonthDue + row.lastMonthDue,
+    billed: sum.billed + row.billed,
+    received: sum.received + row.received,
+    totalDue: sum.totalDue + row.totalDue
+  }), { lastMonthDue: 0, billed: 0, received: 0, totalDue: 0 });
+  const missingOwners = rows.filter(row => !row.owner).length;
+  const untrackedVacancies = rows.filter(row => row.vacancy === 'Not tracked').length;
+  const vacancyNotice = vacancyLoadError
+    ? `<div class="card err noprint">Vacancy status could not be loaded: ${esc(vacancyLoadError)} The financial report is still available; vacancy flags are marked unavailable.</div>`
+    : !vacancyYear
+      ? `<div class="card err noprint">No Vacancy_${year} tracker was found. Flat vacancy status is not tracked for this year.</div>`
+      : untrackedVacancies
+        ? `<div class="card err noprint">Vacancy status is not recorded for ${untrackedVacancies} flat${untrackedVacancies === 1 ? '' : 's'} in the ${year} tracker.</div>`
+        : '';
+  const ownerNotice = contacts === null
+    ? `<div class="card err noprint">Owner names could not be loaded${state.contactsErr ? ': ' + esc(state.contactsErr) : ' from RR Contacts'}. The report amounts are still available.</div>`
+    : missingOwners
+      ? `<div class="card mute noprint">Owner name is missing from RR Contacts for ${missingOwners} flat${missingOwners === 1 ? '' : 's'}.</div>`
+      : '';
+  const money = value => value < 0 ? inr(value) + ' Cr' : inr(value);
+  const generatedAt = stampTxt(istNow());
+  const reportNote = 'Current month is the billed amount; last month due is the balance carried into this month. A small VACANT label before the billed amount indicates that the flat is vacant in the current month.';
+  monthlyReportData = { year, month, generatedAt, rows, totals };
+  app.innerHTML = `${header}
+    ${vacancyNotice}
+    ${ownerNotice}
+    <div class="pr"><div class="print-report-brand"><img src="RR_logo.png" alt=""><div><b>Rituraj Regency</b><div>Monthly Maintenance Report</div></div></div><div class="print-report-period">${esc(period)} · Report generated ${esc(generatedAt)} IST</div><div>${esc(reportNote)}</div></div>
+    <div class="card"><b class="monthly-report-heading">Maintenance Report · ${esc(period)}</b>
+    <p class="mute monthly-report-generated">Report generated ${esc(generatedAt)} IST</p>
+      <p class="mute monthly-report-description">${esc(reportNote)}</p>
+      ${rows.length ? `<div class="scroll"><table class="monthly-received-table"><thead><tr><th>Flat</th><th>Owner name</th><th>Last month due</th><th>Current month</th><th>Received this month</th><th>Total due</th></tr></thead><tbody>
+        ${rows.map(row => `<tr class="${row.totalDue > 5000 ? 'monthly-print-highlight' : ''}"><td class="monthly-flat-cell"><span>${esc(row.flat)}</span><span class="monthly-mobile-owner"> - ${esc(row.owner || '—')}</span></td><td data-label="Owner name">${esc(row.owner || '—')}</td><td data-label="Last month due"><span class="monthly-report-value">${money(row.lastMonthDue)}</span></td><td data-label="Current month"><span class="monthly-received-current"><span class="monthly-vacant-label${row.vacancy === 'Vacant' ? ' is-vacant' : ''}" ${row.vacancy === 'Vacant' ? 'aria-label="Vacant this month" title="Vacant this month"' : 'aria-hidden="true"'}>VACANT -</span><span class="monthly-received-amount">${money(row.billed)}</span></span></td><td data-label="Received this month"><span class="monthly-report-value">${money(row.received)}</span></td><td data-label="Total due"><b class="monthly-report-value">${money(row.totalDue)}</b></td></tr>`).join('')}
+        <tr class="summary"><th>Total</th><th></th><th data-label="Last month due"><span class="monthly-report-value">${money(totals.lastMonthDue)}</span></th><th data-label="Current month"><span class="monthly-received-current"><span class="monthly-vacant-label" aria-hidden="true">VACANT -</span><span class="monthly-received-amount">${money(totals.billed)}</span></span></th><th data-label="Received this month"><span class="monthly-report-value">${money(totals.received)}</span></th><th data-label="Total due"><span class="monthly-report-value">${money(totals.totalDue)}</span></th></tr>
+      </tbody></table></div>` : '<p class="mute">No flat rows were found in this year’s maintenance sheet.</p>'}
+      <div class="tabs noprint">
+        <button class="btn" id="monthlyReceivedPrint" ${rows.length ? '' : 'disabled'}>Print / Save PDF</button>
+        <button class="btn main wa-button" id="monthlyReceivedShare" ${rows.length ? '' : 'disabled'}>${waContent('Share PDF')}</button>
+      </div>
+      <p class="mute noprint" id="monthlyReceivedMsg" aria-live="polite">To send the PDF, choose WhatsApp from your device’s share sheet.</p>
+    </div>`;
+  bindManagerNav();
+  if (!rows.length) return;
+  $('monthlyReceivedPrint').onclick = async () => {
+    const button = $('monthlyReceivedPrint'), message = $('monthlyReceivedMsg');
+    button.disabled = true; message.className = 'mute noprint'; message.textContent = 'Refreshing the maintenance report…';
+    try {
+      const report = await refreshMonthlyReportForOutput();
+      if (!report || !report.rows.length) return;
+      const freshMessage = $('monthlyReceivedMsg');
+      if (freshMessage) freshMessage.textContent = 'Latest data loaded. Opening print dialog…';
+      window.print();
+    } catch (e) {
+      const freshMessage = $('monthlyReceivedMsg');
+      if (freshMessage) { freshMessage.className = 'err noprint'; freshMessage.textContent = 'Could not refresh the report; nothing was printed. ' + e.message; }
+    } finally {
+      const freshButton = $('monthlyReceivedPrint');
+      if (freshButton) freshButton.disabled = false;
+    }
+  };
+  $('monthlyReceivedShare').onclick = async () => {
+    const button = $('monthlyReceivedShare'), message = $('monthlyReceivedMsg');
+    button.disabled = true; message.className = 'mute noprint'; message.textContent = 'Refreshing the report before preparing the PDF…';
+    try {
+      if (!window.rrShareMonthlyReceivedPdf) await loadShareLib();
+      const report = await refreshMonthlyReportForOutput();
+      if (!report || !report.rows.length) return;
+      const freshButton = $('monthlyReceivedShare');
+      if (freshButton) freshButton.disabled = true;
+      const result = await window.rrShareMonthlyReceivedPdf(report);
+      const freshMessage = $('monthlyReceivedMsg');
+      if (freshMessage) freshMessage.textContent = result === 'shared'
+        ? 'Share sheet opened. Choose WhatsApp and a recipient to send the PDF.'
+        : 'PDF saved. WhatsApp is opening with a message; attach the saved PDF before sending.';
+    } catch (e) {
+      const freshMessage = $('monthlyReceivedMsg');
+      if (freshMessage) {
+        freshMessage.className = e && e.name === 'AbortError' ? 'mute noprint' : 'err noprint';
+        freshMessage.textContent = e && e.name === 'AbortError' ? 'Sharing cancelled.' : 'Could not share the PDF: ' + ((e && e.message) || e);
+      }
+    } finally {
+      const freshButton = $('monthlyReceivedShare');
+      if (freshButton) freshButton.disabled = false;
+    }
+  };
+}
+async function refreshMonthlyReportForOutput() {
+  await loadData();
+  try {
+    await loadContacts();
+    state.contactsErr = '';
+  } catch (e) {
+    contacts = null;
+    state.contactsErr = e.message;
+  }
+  await monthlyReceivedUI();
+  return monthlyReportData;
+}
+function expenseUI() {
+  const now = istNow(), configured = state.titles.includes(EXPENSE_LOG_TAB);
+  app.innerHTML = `${managerNav()}
+    <div class="card"><b>Record an expense</b>
+      ${configured ? `<div class="two"><div class="f"><label class="mute" for="expenseDate">Date paid</label><input id="expenseDate" type="date" value="${isoDate(now)}"></div>
+        <div class="f"><label class="mute" for="expenseMode">Payment mode</label><select id="expenseMode">${Object.keys(MODES).map(k => `<option value="${esc(k)}" ${k === 'UPI' ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div></div>
+        <div class="f"><label class="mute" for="expensePaidBy">Name - Paid by</label><input id="expensePaidBy" maxlength="80" autocomplete="off"></div>
+        <div class="f"><label class="mute" for="expenseName">Paid to / for</label><input id="expenseName" maxlength="120" autocomplete="off"></div>
+        <div class="f"><label class="mute" for="expenseAmount">Amount (₹)</label><input id="expenseAmount" type="number" inputmode="decimal" step="any"><span class="mute">Enter a negative amount for a credit or refund.</span></div>
+        <div class="f"><label class="mute" for="expenseComment">Comments</label><input id="expenseComment" maxlength="200" autocomplete="off"></div>
+        <p class="mute">Each expense, including its payment mode, is recorded in Expense Log. The expense item is also added to the matching month of Expences_YEAR, which the resident Expenses page reads.</p>
+        <button class="btn main" id="expenseSave">Save expense</button><p id="expenseMsg" aria-live="polite"></p>` :
+        `<p class="err">The "${esc(EXPENSE_LOG_TAB)}" tab is missing. The sheet owner must create it with the headers listed in SETUP-manager.md before expenses can be recorded.</p>`}
+    </div>`;
+  bindManagerNav();
+  if (configured) $('expenseSave').onclick = saveExpense;
+}
+function newExpenseSubmissionId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function loadExpenseWriteData(year) {
+  if (!state.titles.includes(EXPENSE_LOG_TAB)) throw new Error('The "' + EXPENSE_LOG_TAB + '" tab is missing.');
+  const tab = state.titles.find(t => t.toLowerCase() === 'expences_' + year);
+  if (!tab) throw new Error('The "Expences_' + year + '" tab is missing.');
+  const ranges = ["'" + EXPENSE_LOG_TAB + "'!A:L", "'" + tab + "'!A1:CZ" + EXPENSE_MAX_ROWS];
+  const query = ranges.map(range => 'ranges=' + encodeURIComponent(range)).join('&');
+  const d = await tapi(S + SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&' + query);
+  const logRows = d.valueRanges[0].values || [], logColumns = expenseLogColumns(logRows);
+  if (logColumns.mode === undefined) throw new Error('Add a "Mode" or "Payment Mode" column immediately after "Paid to/for" in the "' + EXPENSE_LOG_TAB + '" header row.');
+  if (logColumns.annualcell === undefined) throw new Error('Add an "Annual Cell" column after "Comments" in the "' + EXPENSE_LOG_TAB + '" header row.');
+  parseExpenseLog(logRows);
+  const expenseRows = d.valueRanges[1].values || [], parsed = parseExp(tab, expenseRows);
+  return { tab, logRows, logColumns, expenseRows, parsed };
+}
+function expenseRowValues(parsed, month, rows, rowIndex, entry) {
+  const c = parsed.months[month].columns;
+  let serial = 0;
+  const limit = Math.min(c.totalRow === null ? rows.length : c.totalRow, EXPENSE_MAX_ROWS);
+  for (let ri = c.dataStart; ri < limit; ri++) {
+    if (ri === rowIndex) continue;
+    const raw = rows[ri] && rows[ri][c.sr], value = Number(raw);
+    if (raw !== undefined && raw !== '' && Number.isFinite(value)) serial = Math.max(serial, value);
+  }
+  return [serial + 1, entry.paidBy, entry.name, entry.amount, entry.comment];
+}
+function expenseLogRowValues(columns, entry, recordedAt, annualCell) {
+  const values = new Array(columns.annualcell + 1).fill('');
+  values[columns.submissionid] = entry.id;
+  values[columns['recordedat(ist)']] = recordedAt;
+  values[columns.expensedate] = entry.date;
+  values[columns.year] = entry.year;
+  values[columns.month] = MONFULL[entry.month];
+  values[columns.paidby] = entry.paidBy;
+  values[columns.manageremail] = entry.email;
+  values[columns['paidto/for']] = entry.name;
+  values[columns.mode] = entry.mode;
+  values[columns.amount] = entry.amount;
+  values[columns.comments] = entry.comment;
+  values[columns.annualcell] = annualCell;
+  return values;
+}
+function expenseWritePlan(tab, parsed, rows, month, entry) {
+  const block = parsed.months[month], c = block && block.columns;
+  if (!c || [c.sr, c.by, c.item, c.amount, c.comment].some(v => v === undefined)) {
+    throw new Error('The selected month in "' + tab + '" does not have the expected Sr No / Paid By / Paid to/for / Amount / Comments columns.');
+  }
+  if (c.sr !== c.start || c.by !== c.start + 1 || c.item !== c.start + 2 ||
+      c.amount !== c.start + 3 || c.comment !== c.start + 4) {
+    throw new Error('The column layout in "' + tab + '" is not the supported five-column month block.');
+  }
+  const firstWritable = c.dataStart, limit = Math.min(c.totalRow === null ? rows.length : c.totalRow, EXPENSE_MAX_ROWS);
+  let rowIndex = -1;
+  for (let ri = firstWritable; ri < limit; ri++) {
+    const row = rows[ri] || [];
+    if ([c.sr, c.by, c.item, c.amount, c.comment].every(col => String(row[col] ?? '').trim() === '')) { rowIndex = ri; break; }
+  }
+  if (rowIndex < 0 && c.totalRow !== null) throw new Error('No blank manager-entry row is available before the Total row in "' + tab + '". Ask the sheet owner to add a writable row.');
+  if (rowIndex < 0) {
+    let lastUsed = firstWritable - 1;
+    for (let ri = firstWritable; ri < limit; ri++) {
+      const row = rows[ri] || [];
+      if ([c.sr, c.by, c.item, c.amount, c.comment].some(col => String(row[col] ?? '').trim() !== '')) lastUsed = ri;
+    }
+    rowIndex = Math.max(firstWritable, lastUsed + 1);
+  }
+  if (rowIndex >= EXPENSE_MAX_ROWS) throw new Error('The writable area in "' + tab + '" is full. Ask the sheet owner to extend it.');
+  const range = "'" + tab + "'!" + colName(c.start) + (rowIndex + 1) + ':' + colName(c.end - 1) + (rowIndex + 1);
+  return { range, rowIndex, values: expenseRowValues(parsed, month, rows, rowIndex, entry) };
+}
+function expenseRangeRow(range, tab, parsed, month) {
+  const c = parsed.months[month] && parsed.months[month].columns;
+  const match = String(range || '').match(/^'([^']+)'!([A-Z]+)(\d+):([A-Z]+)(\d+)$/);
+  if (!c || !match || match[1] !== tab || match[2] !== colName(c.start) || match[4] !== colName(c.end - 1) ||
+      match[3] !== match[5]) throw new Error('The audit log contains an invalid annual cell reference.');
+  const rowIndex = Number(match[3]) - 1;
+  if (rowIndex < c.dataStart || rowIndex >= EXPENSE_MAX_ROWS ||
+      (c.totalRow !== null && rowIndex >= c.totalRow)) throw new Error('The audit log points outside the writable area in "' + tab + '".');
+  return rowIndex;
+}
+async function readExpenseCell(range) {
+  const d = await tapi(S + SHEET_ID + '/values/' + encodeURIComponent(range) + '?valueRenderOption=UNFORMATTED_VALUE');
+  return d.values && d.values[0] ? d.values[0] : [];
+}
+const expenseRowMatches = (row, entry) => String(row[1] ?? '').trim() === entry.paidBy &&
+  String(row[2] ?? '').trim() === entry.name && Number(row[3]) === entry.amount &&
+  String(row[4] ?? '').trim() === entry.comment;
+const expenseRowBlank = row => !row.some(v => String(v ?? '').trim());
+async function updateExpenseCell(range, values) {
+  await tapi(S + SHEET_ID + '/values/' + encodeURIComponent(range) + '?valueInputOption=RAW', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values: [values] })
+  });
+}
+async function updateExpenseLogCell(rowNo, range, columns) {
+  await updateExpenseCell("'" + EXPENSE_LOG_TAB + "'!" + colName(columns.annualcell) + rowNo, [range]);
+}
+async function ensureAnnualExpense(data, month, entry, logRowNo, savedRange) {
+  let active = data, range = savedRange, rowIndex;
+  if (range) rowIndex = expenseRangeRow(range, active.tab, active.parsed, month);
+  else {
+    const plan = expenseWritePlan(active.tab, active.parsed, active.expenseRows, month, entry);
+    range = plan.range; rowIndex = plan.rowIndex;
+    await updateExpenseLogCell(logRowNo, range, active.logColumns);
+  }
+  let current = await readExpenseCell(range);
+  if (expenseRowMatches(current, entry)) return;
+  if (!expenseRowBlank(current)) {
+    active = await loadExpenseWriteData(entry.year);
+    const plan = expenseWritePlan(active.tab, active.parsed, active.expenseRows, month, entry);
+    if (plan.range === range) throw new Error('The designated annual expense cell is occupied by different data. Ask the sheet owner to resolve the conflict.');
+    range = plan.range; rowIndex = plan.rowIndex;
+    await updateExpenseLogCell(logRowNo, range, active.logColumns);
+    current = await readExpenseCell(range);
+    if (expenseRowMatches(current, entry)) return;
+    if (!expenseRowBlank(current)) throw new Error('A different expense was added at the next available row. Retry after checking the sheet.');
+  }
+  const values = expenseRowValues(active.parsed, month, active.expenseRows, rowIndex, entry);
+  await updateExpenseCell(range, values);
+}
+async function saveExpense() {
+  const btn = $('expenseSave'), msg = $('expenseMsg'), date = $('expenseDate').value;
+  const paidBy = $('expensePaidBy').value.trim(), name = $('expenseName').value.trim();
+  const mode = $('expenseMode').value, amount = Number($('expenseAmount').value), comment = $('expenseComment').value.trim();
+  const fail = text => { msg.className = 'err'; msg.textContent = text; };
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !paidBy || !name || $('expenseAmount').value === '' ||
+      !Number.isFinite(amount) || amount === 0) return fail('Enter Name - Paid by, a valid date, paid-to/for description, and a non-zero amount.');
+  if (!Object.keys(MODES).includes(mode)) return fail('Select a valid payment mode.');
+  if (!auth.email) return fail('Could not identify the signed-in manager. Sign out and sign in again before saving.');
+  if (!state.titles.includes(EXPENSE_LOG_TAB)) return fail('The "' + EXPENSE_LOG_TAB + '" tab is missing. Ask the sheet owner to set it up.');
+  const [year, monthNum] = date.split('-').map(Number), month = monthNum - 1;
+  if (year < 2025) return fail('Expenses can only be recorded for 2025 and later.');
+  const validDate = new Date(Date.UTC(year, month, Number(date.slice(8, 10))));
+  if (validDate.getUTCFullYear() !== year || validDate.getUTCMonth() !== month || validDate.getUTCDate() !== Number(date.slice(8, 10))) {
+    return fail('Enter a valid expense date.');
+  }
+  pendingExpenseId = pendingExpenseId || newExpenseSubmissionId();
+  const id = pendingExpenseId, entry = { id, date, year, month, paidBy, email: auth.email, name, mode, amount, comment };
+  btn.disabled = true; msg.className = 'mute'; msg.textContent = 'Checking the expense log and annual sheet…';
+  try {
+    let data = await loadExpenseWriteData(year);
+    const c = data.logColumns;
+    const logIndex = data.logRows.findIndex((r, i) => i > 0 && String(r[c.submissionid] ?? '').trim() === id);
+    if (logIndex >= 0) {
+      const row = data.logRows[logIndex], rowMatches = String(row[c.expensedate] ?? '').trim() === date &&
+        Number(row[c.year]) === year && String(row[c.month] ?? '').trim() === MONFULL[month] &&
+        String(row[c.paidby] ?? '').trim() === paidBy && String(row[c.manageremail] ?? '').trim() === auth.email &&
+        String(row[c['paidto/for']] ?? '').trim() === name && String(row[c.mode] ?? '').trim() === mode &&
+        Number(row[c.amount]) === amount && String(row[c.comments] ?? '').trim() === comment;
+      if (!rowMatches) throw new Error('This retry ID is already recorded with different details. Do not change the form while a save is being retried.');
+      await ensureAnnualExpense(data, month, entry, logIndex + 1, String(row[c.annualcell] ?? '').trim());
+      msg.className = 'ok-msg'; msg.textContent = 'This expense was already recorded in Expense Log and the annual tab.';
+    } else {
+      const plan = expenseWritePlan(data.tab, data.parsed, data.expenseRows, month, entry), now = istNow();
+      const endColumn = colName(c.annualcell);
+      const result = await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + EXPENSE_LOG_TAB + "'!A:" + endColumn) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ values: [expenseLogRowValues(c, entry, stampTxt(now), plan.range)] })
+      });
+      let logRowNo = Number(String(result.updates && result.updates.updatedRange || '').match(/!A(\d+):[A-Z]+\d+$/i)?.[1]);
+      if (!Number.isInteger(logRowNo) || logRowNo < 2) {
+        data = await loadExpenseWriteData(year);
+        const index = data.logRows.findIndex((r, i) => i > 0 && String(r[data.logColumns.submissionid] ?? '').trim() === id);
+        if (index < 0) throw new Error('The audit row could not be located after saving; retry to finish this entry.');
+        logRowNo = index + 1;
+      }
+      await ensureAnnualExpense(data, month, entry, logRowNo, plan.range);
+      msg.className = 'ok-msg'; msg.textContent = 'Saved to Expense Log and Expences_' + year + '. Reload the resident Expenses page to see it.';
+    }
+    $('expensePaidBy').value = ''; $('expenseName').value = ''; $('expenseAmount').value = ''; $('expenseComment').value = '';
+    $('expenseMode').value = 'UPI';
+    pendingExpenseId = null;
+    window.alert('Expense saved successfully.');
+  } catch (e) {
+    fail('Could not finish saving the expense: ' + e.message + ' Keep the form unchanged and retry; the audit ID will be checked to avoid a duplicate.');
+  } finally { btn.disabled = false; }
+}
+function parsePaymentTimestamp(value) {
+  const parts = String(value ?? '').trim().match(/^(\d{1,2})-([A-Za-z]{3})-(\d{2})\s+(\d{1,2}):(\d{2})$/);
+  if (!parts) return null;
+  const month = MONFULL.findIndex(m => m.slice(0, 3).toLowerCase() === parts[2].toLowerCase());
+  if (month < 0) return null;
+  const year = 2000 + Number(parts[3]), day = Number(parts[1]), hour = Number(parts[4]), minute = Number(parts[5]);
+  const ms = Date.UTC(year, month, day, hour, minute), d = new Date(ms);
+  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month || d.getUTCDate() !== day || hour > 23 || minute > 59) return null;
+  return { text: String(value).trim(), ms };
+}
+function parsePaymentRows(rows) {
+  const records = [];
+  let timestamped = 0, invalidTimestamp = 0, invalidReceipt = 0;
+  (rows || []).forEach((row, rowIndex) => {
+    const rawTimestamp = String(row[1] ?? '').trim();
+    if (!rawTimestamp || ['time', 'timestamp'].includes(norm(rawTimestamp))) return;
+    timestamped++;
+    const stamp = parsePaymentTimestamp(rawTimestamp);
+    if (!stamp) { invalidTimestamp++; return; }
+    const receipt = String(row[0] ?? '').trim(), flat = String(row[4] ?? '').trim();
+    const year = Number(row[5]), monthName = String(row[6] ?? '').trim();
+    const month = MONFULL.findIndex(m => m.toLowerCase() === monthName.toLowerCase());
+    const prev = row[7] === '' || row[7] == null ? 0 : Number(row[7]);
+    const total = row[8] === '' || row[8] == null ? NaN : Number(row[8]);
+    const dateTxt = String(row[10] ?? '').trim();
+    const dateParts = dateTxt.match(/^(\d{2})-([A-Za-z]{3})-(\d{2})$/);
+    if (!receipt || !flat || !Number.isInteger(year) || year < 2000 || month < 0 || !Number.isFinite(prev) || !Number.isFinite(total) ||
+        !dateParts || !MONFULL.some(m => m.slice(0, 3).toLowerCase() === dateParts[2].toLowerCase())) {
+      invalidReceipt++; return;
+    }
+    const paid = total - prev;
+    if (paid <= 0) return;
+    const mode = String(row[9] ?? '').trim();
+    records.push({
+      rowIndex, receipt, flat, year, month, prev, total, paid, note: String(row[11] ?? '').trim(),
+      mode: Object.prototype.hasOwnProperty.call(MODES, mode) ? mode : 'Other',
+      dateTxt, timestamp: stamp.text, timestampMs: stamp.ms
+    });
+  });
+  records.sort((a, b) => b.timestampMs - a.timestampMs || b.rowIndex - a.rowIndex);
+  return { records, timestamped, invalidTimestamp, invalidReceipt };
+}
+function renderPastReceipts(records) {
+  const query = $('receiptSearch').value.trim().toLowerCase();
+  const matches = records.map((record, index) => ({ record, index })).filter(({ record }) =>
+    [record.receipt, record.flat, record.timestamp].some(value => value.toLowerCase().includes(query)));
+  $('receiptResults').innerHTML = matches.length ? matches.map(({ record, index }) => `
+    <div class="card"><b>${esc(record.receipt)}</b> · Flat ${esc(record.flat)} · ${inr(record.paid)} via ${esc(record.mode)}
+      <div class="mute">Recorded ${esc(record.timestamp)} · Paid ${esc(record.dateTxt)} · ${esc(MONFULL[record.month])} ${record.year}</div>
+      <button class="btn wa-button" data-receipt-index="${index}">${waContent('Share PDF Receipt')}</button>
+      <span class="mute" id="receiptStatus${index}" aria-live="polite"></span></div>`).join('')
+    : '<div class="card mute">No matching payment receipts found.</div>';
+  $('receiptResults').querySelectorAll('[data-receipt-index]').forEach(button => {
+    button.onclick = () => sharePastReceipt(records[Number(button.dataset.receiptIndex)], button);
+  });
+}
+async function sharePastReceipt(record, button) {
+  const status = button.nextElementSibling;
+  button.disabled = true; status.textContent = 'Refreshing current balance…';
+  try {
+    await Promise.all([loadData(), loadShareLib()]);
+    const balanceYear = Object.keys(state.years).map(Number).sort((a, b) => b - a)
+      .find(year => state.years[year].flats[record.flat]);
+    const currentFlat = balanceYear === undefined ? null : state.years[balanceYear].flats[record.flat];
+    if (!currentFlat) throw new Error('Could not find the current balance for Flat ' + record.flat + '.');
+    status.textContent = 'Preparing receipt…';
+    const result = await window.rrBuildReceiptPdf({ ...record, due: currentFlat.due, dueIsCurrent: true });
+    if (navigator.share && navigator.canShare && navigator.canShare({ files: [result.file] })) {
+      await navigator.share({ files: [result.file], title: 'Payment receipt – Flat ' + record.flat, text: result.text });
+      status.textContent = 'Share sheet opened.';
+    } else {
+      result.doc.save(result.fname);
+      status.textContent = 'PDF downloaded. Attach it to your message.';
+    }
+  } catch (e) {
+    status.textContent = e && e.name === 'AbortError' ? 'Sharing cancelled.' : 'Could not create receipt: ' + ((e && e.message) || e);
+  } finally { button.disabled = false; }
+}
+async function pastReceiptsUI() {
+  app.innerHTML = `${managerNav()}
+    <div class="card"><b>Past payment receipts</b>
+      <p class="mute">Past receipt PDFs show the current sheet balance, not the balance on the original payment date. Negative balances are shown as advances.</p>
+      <label class="mute" for="receiptSearch">Search by flat, receipt number or timestamp</label><input id="receiptSearch" type="search" autocomplete="off">
+      <p id="receiptSummary" class="mute" aria-live="polite">Loading the Payments tab…</p></div>
+    <div id="receiptResults"></div>`;
+  bindManagerNav();
+  let records = [];
+  $('receiptSearch').oninput = () => renderPastReceipts(records);
+  try {
+    const d = await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + PAYMENTS_TAB + "'!A:M") + '?valueRenderOption=UNFORMATTED_VALUE');
+    if (location.hash !== '#receipts') return;
+    const parsed = parsePaymentRows(d.values || []);
+    records = parsed.records;
+    $('receiptSummary').textContent = `${records.length} receipt${records.length === 1 ? '' : 's'} available from ${parsed.timestamped} timestamped row${parsed.timestamped === 1 ? '' : 's'}. Positive payment entries only.` +
+      (parsed.invalidTimestamp ? ` ${parsed.invalidTimestamp} row${parsed.invalidTimestamp === 1 ? '' : 's'} had an unreadable timestamp.` : '') +
+      (parsed.invalidReceipt ? ` ${parsed.invalidReceipt} row${parsed.invalidReceipt === 1 ? '' : 's'} had incomplete receipt details.` : '');
+    renderPastReceipts(records);
+  } catch (e) {
+    if (location.hash === '#receipts') $('receiptSummary').innerHTML = '<span class="err">Could not load payment history: ' + esc(e.message) + '</span>';
+  }
+}
+window.addEventListener('hashchange', () => { if (auth.token) showManagerPage(); });
+function findRecordedPayment(flat, year, month, rows = paymentRows) {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i] || [];
+    const rowFlat = String(row[4] ?? '').trim();
+    const rowYear = Number(row[5]);
+    const rowMonth = MONFULL.findIndex(name => name.toLowerCase() === String(row[6] ?? '').trim().toLowerCase());
+    const previous = row[7] === '' || row[7] == null ? 0 : Number(row[7]);
+    const total = row[8] === '' || row[8] == null ? NaN : Number(row[8]);
+    if (rowFlat.toLowerCase() !== flat.trim().toLowerCase() || rowYear !== year || rowMonth !== month ||
+        !Number.isFinite(previous) || !Number.isFinite(total) || total <= previous) continue;
+    return { manager: String(row[3] ?? '').trim() || String(row[2] ?? '').trim() || 'another manager' };
+  }
+  return null;
+}
+function paymentConflictText(manager, year, month) {
+  return `Payment for ${MONFULL[month]} ${year} is already added by ${manager}.`;
+}
+function target() {
+  const flat = $('mFlat').value, year = +$('mYear').value, month = +$('mMonth').value;
+  const f = state.years[year] && state.years[year].flats[flat];
+  const m = f && f.months.find(x => x.m === month);
+  return { flat, year, month, f, m };
+}
+function info() {
+  const { flat, year, month, f, m } = target();
+  if (!m) { $('mInfo').innerHTML = '<span class="err">This flat/month is not in the sheet.</span>'; $('mSave').disabled = false; seen = 0; return; }
+  const maintenanceBilled = m.editBilled === undefined ? m.billed : m.editBilled;
+  const maintenanceReceived = m.editRec === undefined ? m.rec : m.editRec;
+  seen = maintenanceReceived;
+  const latest = state.years[latestYear()].flats[flat];
+  const recorded = paymentRowsReady ? findRecordedPayment(flat, year, month) : null;
+  $('mSave').disabled = !paymentRowsReady || Boolean(recorded);
+  const labels = m.editRec === undefined ? ['Billed this month', 'Received now'] : ['Maintenance billed this month', 'Maintenance received now'];
+  $('mInfo').innerHTML = `${f.name ? esc(f.name) + ' · ' : ''}${labels[0]} ${inr(maintenanceBilled)} · ${labels[1]} <b>${inr(maintenanceReceived)}</b> · Pending now <b>${inr(latest ? latest.due : f.due)}</b>${m.rc === undefined || m.cc === undefined ? ' <span class="err">(no Received/Comments column for this month)</span>' : ''}${recorded ? '<br><span class="err">' + esc(paymentConflictText(recorded.manager, year, month)) + '</span>' : !paymentRowsReady ? '<br><span class="err">Payment history could not be checked. Reload the page before saving.</span>' : ''}`;
+}
+
+/* ---------- Save payment ---------- */
+async function save() {
+  const msg = $('mMsg'), btn = $('mSave');
+  const { flat, year, month, f, m } = target();
+  const amt = Number($('mAmt').value), mode = $('mMode').value, dateV = $('mDate').value, note = $('mNote').value.trim();
+  const fail = t => { msg.className = 'err'; msg.textContent = t; btn.disabled = !paymentRowsReady || Boolean(findRecordedPayment(flat, year, month)); };
+  if ($('mAmt').value === '' || !isFinite(amt) || amt < 0) return fail('Enter the new total received (0 or more).');
+  if (!m || m.rc === undefined || m.cc === undefined) return fail('This flat/month has no Received/Comments column in the sheet.');
+  if (year < WRITE_FROM_YEAR) return fail('Only ' + WRITE_FROM_YEAR + ' and later can be edited here.');
+  btn.disabled = true; msg.className = 'mute'; msg.textContent = 'Checking the sheet…';
+  try {
+    const currentPaymentRows = await loadPaymentRows();
+    const recorded = findRecordedPayment(flat, year, month, currentPaymentRows);
+    if (recorded) {
+      info();
+      msg.className = 'err'; msg.textContent = paymentConflictText(recorded.manager, year, month);
+      btn.disabled = true;
+      return;
+    }
+    const yearTab = state.years[year].tab || String(year);
+    const recA = `'${yearTab}'!${colName(m.rc)}${f.row + 1}`, comA = `'${yearTab}'!${colName(m.cc)}${f.row + 1}`;
+    const cur = await tapi(S + SHEET_ID + '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&ranges=' + encodeURIComponent(recA) + '&ranges=' + encodeURIComponent(comA));
+    const curRec = num(cellVal(cur.valueRanges[0])), curCom = String(cellVal(cur.valueRanges[1])).trim();
+    if (Math.abs(curRec - seen) > 0.5) { await loadData(); await loadPaymentRows(); info(); return fail('Someone else changed this cell (now ' + inr(curRec) + '). The page has been refreshed; please check and save again.'); }
+    if (amt < curRec - 0.5 && !confirm('The new total (' + inr(amt) + ') is LOWER than the current ' + inr(curRec) + '. Save anyway?')) return fail('Not saved.');
+    const now = istNow(), paidTxt = dateV ? isoToTxt(dateV) : dTxt(now);
+    const entry = `${mode}, paid ${paidTxt}${auth.given ? ' · by ' + auth.given : ''}${note ? ' · ' + note : ''}`;
+    msg.textContent = 'Saving…';
+    await tapi(S + SHEET_ID + '/values:batchUpdate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ valueInputOption: 'RAW', data: [{ range: recA, values: [[amt]] }, { range: comA, values: [[curCom ? curCom + ' | ' + entry : entry]] }] }) });
+    const receipt = 'RR-' + now.getUTCFullYear() + p2(now.getUTCMonth() + 1) + p2(now.getUTCDate()) + '-' + p2(now.getUTCHours()) + p2(now.getUTCMinutes()) + '-' + flat;
+    let auditError = '';
+    try {
+      await tapi(S + SHEET_ID + '/values/' + encodeURIComponent("'" + PAYMENTS_TAB + "'!A:M") + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ values: [[receipt, stampTxt(now), auth.email, auth.name, flat, year, MONFULL[month], curRec, amt, mode, paidTxt, note, recA]] }) });
+    } catch (e) { auditError = e.message; }
+    if (!auditError) {
+      try { await loadPaymentRows(); } catch (e) { auditError = e.message; }
+    }
+    await loadData(); info();
+    const latest = state.years[latestYear()].flats[flat];
+    lastSaved = { flat, year, month, prev: curRec, total: amt, paid: amt - curRec, mode, dateTxt: paidTxt, receipt, note, due: latest ? latest.due : 0 };
+    $('mAmt').value = ''; $('mNote').value = '';
+    msg.className = 'ok-msg'; msg.textContent = 'Saved. ' + (auditError ? '⚠ Could not confirm the audit row in the "' + PAYMENTS_TAB + '" tab: ' + auditError : '');
+    rcptUI();
+    window.alert(lastSaved.paid > 0
+      ? 'Payment recorded successfully. You can share the receipt using "Share PDF Receipt".'
+      : 'Payment recorded successfully. No receipt is available because no additional payment was received.');
+  } catch (e) { fail('Could not save: ' + e.message + (/403/.test(e.message) ? ' (this account may not be allowed to edit that cell)' : '')); }
+}
+
+/* ---------- Receipt ---------- */
+function receiptMsg(r) {
+  const mi = MODES[r.mode] || MODES.Other, advance = r.due < 0, dueLabelEn = advance ? 'Advance' : 'Pending amount';
+  const dueLabelHi = advance ? 'अग्रिम' : 'बकाया राशि', dueAmount = inr(r.due), part = r.prev > 0;
+  return `Rituraj Regency – Payment Receipt\nReceipt no: ${r.receipt}\nFlat: ${r.flat}\nFor: ${MONFULL[r.month]} ${r.year}\nAmount received: ${inr(r.paid)} (${mi[0]}) on ${r.dateTxt}\n${r.note ? 'Note: ' + r.note + '\n' : ''}${part ? 'Total received for the month: ' + inr(r.total) + '\n' : ''}${dueLabelEn}: ${dueAmount}\nThank you.\n\n` +
+    `ऋतुराज रीजेंसी – भुगतान रसीद\nरसीद क्र.: ${r.receipt}\nफ्लैट: ${r.flat}\nमाह: ${MHI[r.month]} ${r.year}\nप्राप्त राशि: ${inr(r.paid)} (${mi[1]}) दिनांक ${r.dateTxt}\n${r.note ? 'टिप्पणी: ' + r.note + '\n' : ''}${part ? 'माह की कुल प्राप्त राशि: ' + inr(r.total) + '\n' : ''}${dueLabelHi}: ${dueAmount}\nधन्यवाद।`;
+}
+function rcptUI() {
+  const r = lastSaved, box = $('rcpt'), shareBtn = $('rcptPdf'), shareMsg = $('rcptPdfMsg');
+  shareBtn.disabled = !r || r.paid <= 0;
+  if (!r) { box.innerHTML = ''; shareMsg.textContent = 'Save a payment to enable PDF receipt sharing.'; return; }
+  if (r.paid <= 0) { box.innerHTML = '<div class="card mute">Correction recorded (the total went down or stayed the same), so no receipt is offered.</div>'; shareMsg.textContent = 'No new payment was received, so there is no receipt to share.'; return; }
+  shareMsg.textContent = 'Payment saved. Share the PDF receipt here or send a WhatsApp text receipt below.';
+  const cs = contactsFor(r.flat), text = receiptMsg(r);
+  box.innerHTML = `<div class="card"><b>Receipt ${esc(r.receipt)}</b> <span class="mute">Flat ${esc(r.flat)} · ${inr(r.paid)} · ${MONFULL[r.month]} ${r.year}</span>
+    <div style="margin-top:8px">${cs.length ? cs.map(c => `<a class="btn wa-button" target="_blank" rel="noopener" href="${wa(c.num, text)}">${waContent(btnLabel('WhatsApp text receipt to', c))}</a>`).join('') : `<span class="mute">${contacts ? 'No mobile number on file for this flat in RR Contacts.' : 'RR Contacts is not connected' + (state.contactsErr ? ' (' + esc(state.contactsErr) + ')' : '') + '.'}</span> <a class="btn wa-button" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">${waContent('Open WhatsApp text receipt without a number')}</a>`}</div></div>`;
+}
+async function shareReceiptPdf() {
+  const btn = $('rcptPdf'), msg = $('rcptPdfMsg'), label = 'Share PDF Receipt';
+  if (!lastSaved || lastSaved.paid <= 0) return;
+  btn.disabled = true; msg.className = 'mute'; msg.textContent = '';
+  try {
+    if (!window.rrShareReceiptPdf) {
+      setWaContent(btn, 'Preparing PDF…');
+      await loadShareLib();
+      msg.textContent = 'PDF ready. Tap “Share PDF Receipt” again to choose WhatsApp or another app.';
+      return;
+    }
+    await window.rrShareReceiptPdf(lastSaved);
+    msg.textContent = 'Share sheet opened. Choose WhatsApp and a recipient to send the PDF.';
+  } catch (e) {
+    msg.className = e && e.name === 'AbortError' ? 'mute' : 'err';
+    msg.textContent = e && e.name === 'AbortError' ? 'Sharing cancelled.' : 'Could not share the PDF receipt: ' + ((e && e.message) || e);
+  } finally {
+    btn.disabled = false; setWaContent(btn, label);
+  }
+}
+
+/* ---------- Statement (PDF link via Drive, or PDF file via share sheet) ---------- */
+function stmtUI() {
+  const flat = $('mFlat').value, ys = Object.keys(state.years).map(Number).filter(y => state.years[y].flats[flat]).sort();
+  const cs = contactsFor(flat);
+  $('stmt').innerHTML = `<div class="card"><b>Send statement – Flat ${esc(flat)}</b>
+    <div class="tabs">${ys.map(y => `<label class="yb"><input type="checkbox" class="sy" value="${y}" ${y === ys[ys.length - 1] ? 'checked' : ''}> ${y}</label>`).join('')}</div>
+    <button class="btn main" id="stLink">Prepare PDF link</button> <button class="btn" id="stFile">Share PDF file (choose contact)</button>
+    <p class="mute">${cs.length ? 'Numbers on file: ' + cs.map(c => c.label + ' …' + c.num.slice(-4)).join(', ') : 'No mobile number on file for this flat.'} The PDF link is saved in the "${DRIVE_FOLDER}" folder of your Google Drive and works for anyone who has the link.</p>
+    <div id="stOut"></div><button class="btn" id="stClean">Delete statements older than 7 days</button></div>`;
+  $('stLink').onclick = () => withBtn('stLink', prepLink); $('stFile').onclick = () => withBtn('stFile', shareFile); $('stClean').onclick = () => withBtn('stClean', cleanup);
+}
+async function withBtn(id, fn) {
+  const b = $(id), label = b.textContent; b.disabled = true;
+  try { await fn(); } catch (e) { if (!e || e.name !== 'AbortError') $('stOut').innerHTML = '<p class="err">' + esc((e && e.message) || e) + '</p>'; }
+  b.disabled = false; b.textContent = label;
+}
+function stmtData() {
+  const flat = $('mFlat').value, chosen = [...app.querySelectorAll('.sy')].filter(x => x.checked).map(x => +x.value);
+  if (!chosen.length) throw new Error('Tick at least one year.');
+  const top = state.years[latestYear()].flats[flat] || state.years[chosen[chosen.length - 1]].flats[flat];
+  return { flat, chosen, d: { flat, name: top.name, due: top.due, years: reportData(flat, chosen) } };
+}
+async function prepLink() {
+  const { flat, chosen, d } = stmtData();
+  $('stOut').innerHTML = '<p class="mute">Preparing…</p>';
+  if (!window.rrBuildPdf) await loadShareLib();
+  const built = window.rrBuildPdf(d);
+  const folder = await findFolder(true), link = await uploadPdf(built.file, folder);
+  const [dEn, dHi] = duePair(d.due), yrs = chosen.join(', ');
+  const text = `Rituraj Regency – maintenance statement, Flat ${flat} (${yrs}): ${link}\nPending now: ${dEn}\n\nऋतुराज रीजेंसी – फ्लैट ${flat} का रखरखाव विवरण (${yrs}): ${link}\nबकाया: ${dHi}`;
+  const cs = contactsFor(flat);
+  $('stOut').innerHTML = `<p class="ok-msg">PDF ready.</p><p class="mute" style="word-break:break-all">${esc(link)}</p>` +
+    (cs.length ? cs.map(c => `<a class="btn main wa-button" target="_blank" rel="noopener" href="${wa(c.num, text)}">${waContent(btnLabel('WhatsApp statement to', c))}</a>`).join('') : '') +
+    `<a class="btn wa-button" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">${waContent('Open WhatsApp (choose contact)')}</a>`;
+}
+async function shareFile() {
+  const { d } = stmtData();
+  if (!window.rrSharePdf) { $('stFile').textContent = 'Preparing…'; await loadShareLib(); $('stOut').innerHTML = '<p class="mute">Ready – tap "Share PDF file" again.</p>'; return; }
+  await window.rrSharePdf(d);
+}
+async function findFolder(create) {
+  const q = encodeURIComponent(`name='${DRIVE_FOLDER}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+  const l = await tapi('https://www.googleapis.com/drive/v3/files?q=' + q + '&fields=files(id)');
+  if (l.files.length) return l.files[0].id;
+  if (!create) return null;
+  return (await tapi('https://www.googleapis.com/drive/v3/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: DRIVE_FOLDER, mimeType: 'application/vnd.google-apps.folder' }) })).id;
+}
+async function uploadPdf(file, folderId) {
+  const b = 'rrb' + Date.now();
+  const body = new Blob(['--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n', JSON.stringify({ name: file.name, parents: [folderId] }), '\r\n--' + b + '\r\nContent-Type: application/pdf\r\n\r\n', file, '\r\n--' + b + '--']);
+  const f = await tapi('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body });
+  await tapi('https://www.googleapis.com/drive/v3/files/' + f.id + '/permissions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'reader', type: 'anyone' }) });
+  return f.webViewLink;
+}
+async function cleanup() {
+  const fid = await findFolder(false);
+  if (!fid) { $('stOut').innerHTML = '<p class="mute">Nothing to delete.</p>'; return; }
+  const cutoff = new Date(Date.now() - 7 * 864e5).toISOString();
+  const l = await tapi('https://www.googleapis.com/drive/v3/files?q=' + encodeURIComponent(`'${fid}' in parents and createdTime < '${cutoff}' and trashed=false`) + '&fields=files(id)&pageSize=100');
+  for (const f of l.files) await tapi('https://www.googleapis.com/drive/v3/files/' + f.id, { method: 'DELETE' });
+  $('stOut').innerHTML = '<p class="ok-msg">Deleted ' + l.files.length + ' old statement(s).</p>';
+}
+
+/* ---------- #setup: ranges the owner leaves unprotected for managers ---------- */
+async function setupView() {
+  await load(['years']);
+  const ys = Object.keys(state.years).map(Number).filter(y => y >= WRITE_FROM_YEAR).sort();
+  app.innerHTML = '<div class="card"><b>Protection setup</b><p class="mute">For each year tab: Data → Protect sheets and ranges → Add a sheet → choose the tab → Set permissions → Restrict who can edit (only you) → tick "Except certain cells" and add these ranges.</p></div>' +
+    ys.map(y => {
+      const fl = Object.values(state.years[y].flats), r1 = Math.min(...fl.map(f => f.row)) + 1, r2 = Math.max(...fl.map(f => f.row)) + 1;
+      const first = fl[0].months, cols = [...new Set(first.flatMap(x => [x.rc, x.cc]).filter(c => c !== undefined))].sort((a, b) => a - b);
+      const tab = state.years[y].tab || String(y);
+      return `<div class="card"><b>${esc(tab)}</b><p><code>${cols.map(c => colName(c) + r1 + ':' + colName(c) + r2).join(', ')}</code></p></div>`;
+    }).join('') +
+    `<div class="card"><b>Annual expense tabs</b><p class="mute">For each Expences_YYYY tab from 2025 onward, protect the sheet owner-only except for B2:BI1000. The portal uses the first blank row below each month header and does not overwrite populated rows.</p><p class="mute">Managers can also manually edit cells inside the writable area. Keep the same month-block layout when adding future-year tabs.</p></div>` +
+    `<div class="card"><b>${EXPENSE_LOG_TAB}</b><p class="mute">Create or update this tab with the A:L headers from SETUP-manager.md. Keep it unprotected so managers can append audit entries. The portal writes the annual cell reference in column L.</p></div>` +
+    `<div class="card"><b>${PORTAL_SETTINGS_TAB}</b><p class="mute">Create this tab with Setting / Value headers in A1:B1, "Show Monthly Balance" in A2, and FALSE in B2. Protect the sheet owner-only except for B2 so managers can control visibility from the Manager page.</p></div>` +
+    `<div class="card"><b>Vacancy trackers</b><p class="mute">The Manager page reads and updates the "Vacancy_YYYY" tabs in this workbook. Protect each tracker owner-only except for the monthly checkbox range C2:N200. The page only changes the selected flat/month checkbox; the workbook formulas continue to calculate the charge.</p></div>` +
+    '<p class="mute">Protect every other tab (owner only), including historical expense tabs not used for manager entry. Leave "' + PAYMENTS_TAB + '" and "' + EXPENSE_LOG_TAB + '" unprotected; allow managers to edit B2 in "' + PORTAL_SETTINGS_TAB + '".</p>';
+}
+
+if (location.hash === '#setup') setupView().catch(e => { app.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; });
+else if (/^PASTE/.test(OAUTH_CLIENT_ID)) app.innerHTML = '<div class="card"><b>Not set up yet</b><p class="mute">Paste the OAuth client ID and the RR Contacts sheet ID at the top of manager.html (see SETUP-manager.md).</p></div>';
+else signInScreen();
+</script>
+<script src="https://accounts.google.com/gsi/client" async defer onload="gsiReady()"></script>
+</body>
+</html>
