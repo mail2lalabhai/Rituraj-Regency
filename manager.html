@@ -7,7 +7,7 @@
 <title>Rituraj Regency – Manager</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=30">
+<link rel="stylesheet" href="style.css?v=31">
 <style>
 .f{margin:10px 0}.f label{display:block}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
@@ -18,6 +18,7 @@ a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
 <a class="skip-link" href="#app">Skip to main content</a>
 <div class="wrap">
 <header><div class="site-brand"><img class="site-brand-logo" src="RR_logo.png" alt="Rituraj Regency logo"><h1>Rituraj Regency · Manager</h1></div><span class="mute" id="stamp" aria-live="polite"></span></header>
+<div id="portalNavHost"><nav class="noprint nav" id="nav" aria-label="Primary"></nav></div>
 <main id="app" tabindex="-1"><div class="card">Loading…</div></main>
 <footer class="site-footer noprint"><a href="privacy-terms.html#privacy">Privacy Policy</a><a href="privacy-terms.html#terms">Terms of Service</a></footer>
 </div>
@@ -30,7 +31,7 @@ a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
     <button class="btn main" id="confirmOk" type="button">Confirm</button>
   </div>
 </dialog>
-<script src="common.js?v=29"></script>
+<script src="common.js?v=30"></script>
 <script>
 /* ===== MANAGER CONFIG – paste your two values ===== */
 const OAUTH_CLIENT_ID   = '767215235271-4urt2ac6ogl7b5i74ehalce7a4helk3n.apps.googleusercontent.com';
@@ -253,12 +254,23 @@ const contactsFor = flat => { const c = contacts && contacts[flat]; if (!c) retu
 const btnLabel = (verb, c) => `${verb} ${c.label}${c.name ? ' (' + c.name + ')' : ''} …${c.num.slice(-4)}`;
 
 /* ---------- Screens ---------- */
+const navExternalIcon = '<svg class="nav-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>';
+function syncPortalNav(signedIn) {
+  const host = $('portalNavHost');
+  if (!host) return;
+  if (signedIn) {
+    host.innerHTML = `<div class="public-portal-bar noprint"><span class="public-portal-label">Public resident site</span><nav class="nav" id="nav" aria-label="Public resident site"><a href="index.html" title="Go to public resident page">${navIcons.maint}<span>Maintenance</span>${navExternalIcon}</a><a href="expenses.html" title="Go to public resident page">${navIcons.exp}<span>Expenses</span>${navExternalIcon}</a></nav></div>`;
+  } else {
+    host.innerHTML = '<nav class="noprint nav" id="nav" aria-label="Primary"></nav>';
+    setNav('manager');
+  }
+}
 function signInScreen(msg) {
   document.title = 'Rituraj Regency – Manager';
+  syncPortalNav(false);
   app.innerHTML = `<div class="card"><b>Manager sign-in</b>
     <p class="mute">Sign in with the Google account that has been given edit access to the maintenance sheet. Only those accounts can save entries.</p>
-    <a class="btn" href="index.html">Maintenance</a> <a class="btn" href="expenses.html">Expenses</a>
-    <button class="btn main" id="si">Sign in with Google</button><p id="siMsg" class="err">${esc(msg || '')}</p></div>`;
+    <div class="signin-actions"><button class="btn main" id="si">Sign in with Google</button></div><p id="siMsg" class="err">${esc(msg || '')}</p></div>`;
   $('si').onclick = async () => {
     try { $('si').disabled = true; await signIn(); $('siMsg').textContent = 'Loading data…'; await loadData(); await loadPaymentRows(); try { await loadContacts(); } catch (e) { contacts = null; state.contactsErr = e.message; } showManagerPage(); loadShareLib().catch(() => {}); }
     catch (e) { signInScreen('Sign-in or loading failed: ' + e.message); }
@@ -293,17 +305,28 @@ function activeManagerRoute() {
   return 'home';
 }
 function managerNav(active = activeManagerRoute()) {
-  return `<div class="card manager-nav noprint"><span class="mute manager-signed-in">${managerNavIcon('user')}<span>Signed in as ${esc(auth.email)}</span></span>
-    ${managerNavLink('#', 'Manager home', 'dashboard', active === 'home')} ${managerNavLink('index.html', 'Maintenance', 'maintenance')} ${managerNavLink('expenses.html', 'Expenses', 'expenses')}
-    ${managerNavLink('#payment', 'Record payment', 'payment', active === 'payment')} ${managerNavLink('#record-expense', 'Record expense', 'newExpense', active === 'expense')}
-    ${managerNavLink('#receipts', 'Past receipts', 'receipts', active === 'receipts')} ${managerNavLink('#vacancy', 'Vacancy status', 'vacancy', active === 'vacancy')}
-    ${managerNavLink('#monthly-received', 'Monthly Report', 'report', active === 'report')} <button class="btn" id="out">${managerNavIcon('logout')}<span>Sign out</span></button></div>`;
+  return `<div class="card manager-nav noprint">
+    <div class="manager-nav-header">
+      <span class="mute manager-signed-in">${managerNavIcon('user')}<span>Signed in as ${esc(auth.email)}</span></span>
+      <button class="btn" id="out">${managerNavIcon('logout')}<span>Sign out</span></button>
+    </div>
+    <span class="manager-nav-label">Manager tools</span>
+    <div class="manager-nav-grid" role="navigation" aria-label="Manager tools">
+      ${managerNavLink('#', 'Manager home', 'dashboard', active === 'home')}
+      ${managerNavLink('#payment', 'Record payment', 'payment', active === 'payment')}
+      ${managerNavLink('#record-expense', 'Record expense', 'newExpense', active === 'expense')}
+      ${managerNavLink('#receipts', 'Past receipts', 'receipts', active === 'receipts')}
+      ${managerNavLink('#vacancy', 'Vacancy status', 'vacancy', active === 'vacancy')}
+      ${managerNavLink('#monthly-received', 'Monthly Report', 'report', active === 'report')}
+    </div>
+  </div>`;
 }
 function bindManagerNav() {
   const button = $('out');
   if (button) button.onclick = signOutManager;
 }
 function showManagerPage() {
+  syncPortalNav(true);
   const route = activeManagerRoute();
   const titles = {
     home: 'Rituraj Regency – Manager',
@@ -1259,6 +1282,7 @@ async function setupView() {
     '<p class="mute">Protect every other tab (owner only), including historical expense tabs not used for manager entry. Leave "' + PAYMENTS_TAB + '" and "' + EXPENSE_LOG_TAB + '" unprotected; allow managers to edit B2 in "' + PORTAL_SETTINGS_TAB + '".</p>';
 }
 
+setNav('manager');
 if (location.hash === '#setup') setupView().catch(e => { app.innerHTML = '<div class="card err">' + esc(e.message) + '</div>'; });
 else if (/^PASTE/.test(OAUTH_CLIENT_ID)) app.innerHTML = '<div class="card"><b>Not set up yet</b><p class="mute">Paste the OAuth client ID and the RR Contacts sheet ID at the top of manager.html (see SETUP-manager.md).</p></div>';
 else signInScreen();
