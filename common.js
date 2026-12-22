@@ -357,11 +357,12 @@ function gate(flat, ok) {
   ok = ok || (() => report(flat));
   const key = 'rr_ok_' + flat, stored = state.access[flat];
   if (sessionStorage.getItem(key) === stored && stored) return ok();
-  app.innerHTML = `<p><a href="${flat === 'EXPENSES' ? 'index.html' : '#'}">← ${flat === 'EXPENSES' ? 'Maintenance' : 'All flats'}</a></p><div class="card"><b>${flat === 'EXPENSES' ? 'Expenses' : 'Flat ' + esc(flat)}</b>
+  app.innerHTML = `<p class="noprint"><a class="back-link" href="${flat === 'EXPENSES' ? 'index.html' : '#'}">← ${flat === 'EXPENSES' ? 'Maintenance' : 'All flats'}</a></p><div class="card"><h2>${flat === 'EXPENSES' ? 'Expenses' : 'Flat ' + esc(flat)}</h2>
     <p class="mute">Enter the PIN the committee gave you.</p>
-    <div class="row"><input id="pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off" aria-label="PIN"><button id="go">Open</button></div>
-    <label class="mute" style="display:block;margin-top:8px"><input type="checkbox" id="sp" style="display:inline;vertical-align:middle"> Show PIN</label>
-    <p id="msg" class="err"></p></div>`;
+    <div class="row"><input id="pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off" aria-label="PIN"><button class="btn main" id="go">Open</button></div>
+    <label class="mute checkbox-label" style="margin-top:8px"><input type="checkbox" id="sp"> Show PIN</label>
+    <p id="msg" class="err" aria-live="polite"></p>
+    <p class="mute" style="margin-bottom:0">Forgot your PIN? Please contact the society committee.</p></div>`;
   if (REQUIRE_PIN && !stored) { $('msg').textContent = 'No PIN is set for this flat yet. Please ask the committee.'; return; }
   const submit = async () => {
     if ((await hashPin(flat, $('pin').value.trim())) === stored) { sessionStorage.setItem(key, stored); ok(); }
@@ -387,3 +388,28 @@ function reportData(flat, chosen) {
       rows: rows.map(x => ({ m: MONFULL[x.m].slice(0, 3), old: x.old, billed: x.billed, paid: x.rec + x.tank, bal: x.bal, note: (x.tank ? 'Incl. special tank levy. ' : '') + x.comment })) };
   });
 }
+
+/* ---------- Shared: print header/footer & back-to-top ---------- */
+function printHeaderHtml(title, metaLine) {
+  return `<div class="pr"><div class="print-report-brand"><img src="RR_logo.png" alt=""><div><b>Rituraj Regency</b><div class="mute">Plot 48, Sampat Hills, Bicholi Mardana, Indore - 452016</div><div>${esc(title)}</div></div></div>${metaLine ? `<div class="print-report-period">${esc(metaLine)}</div>` : ''}</div>`;
+}
+function printFooterHtml(note) {
+  return `<div class="print-footer">Rituraj Regency · Plot 48, Sampat Hills, Bicholi Mardana, Indore - 452016 · ${esc(note || 'Printed ' + new Date().toLocaleDateString('en-IN'))}</div>`;
+}
+function initBackToTop() {
+  if (document.querySelector('.back-to-top')) return;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'back-to-top noprint';
+  btn.hidden = true;
+  btn.setAttribute('aria-label', 'Back to top');
+  btn.textContent = '↑ Top';
+  const prefersReduced = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const update = () => { btn.hidden = window.scrollY <= 360; };
+  btn.onclick = () => window.scrollTo({ top: 0, behavior: prefersReduced() ? 'auto' : 'smooth' });
+  window.addEventListener('scroll', update, { passive: true });
+  document.body.appendChild(btn);
+  update();
+}
+if (document.readyState !== 'loading') initBackToTop();
+else document.addEventListener('DOMContentLoaded', initBackToTop);
