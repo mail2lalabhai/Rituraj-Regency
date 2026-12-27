@@ -220,11 +220,11 @@ function parseExp(title, rows) {
       const r = rows[ri];
       if (norm(r[s.c]) === 'total') { sheetTotal = num(r[am]); totalRow = ri; break; }
       const name = String(r[it] ?? '').trim(), amt = num(r[am]);
-      if (name && amt) items.push({ name, amt, comment: cm !== undefined ? String(r[cm] ?? '').trim() : '', paidBy: by !== undefined ? String(r[by] ?? '').trim() : '' });
+      if (name && amt) items.push({ name, amt, comment: cm !== undefined ? String(r[cm] ?? '').trim() : '', paidBy: by !== undefined ? String(r[by] ?? '').trim() : '', row: ri });
     }
     months[s.m] = { items, sheetTotal, columns: { sr, by, item: it, amount: am, comment: cm, dataStart, totalRow, start: s.c, end } };
   });
-  return { year: +String(title).match(/20\d\d/)[0], months };
+  return { year: +String(title).match(/20\d\d/)[0], tab: title, months };
 }
 /* Old vertical layout (Expences_2024): "Aug-24" label, then Paid to / Amount rows until Total */
 function parseExp2024(title, rows) {
@@ -299,9 +299,21 @@ function parseExpenseLog(rows) {
     }
     if (ids.has(id)) throw new Error('The "' + EXPENSE_LOG_TAB + '" tab has a duplicate submission ID on row ' + rowNo + '.');
     ids.add(id);
-    records.push({ id, year, month, item: { name, amt, comment, paidBy, mode }, annualCell });
+    records.push({ id, year, month, date, item: { name, amt, comment, paidBy, mode, date }, annualCell });
   });
   return records;
+}
+function formatExpenseDateShort(iso) {
+  const match = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return '';
+  const monthIdx = Number(match[2]) - 1;
+  if (monthIdx < 0 || monthIdx > 11) return '';
+  return match[3] + ':' + MONFULL[monthIdx].slice(0, 3);
+}
+function parseAnnualCellRow(ref) {
+  const match = String(ref || '').trim().match(/^'?([^'!]+)'?!([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/);
+  if (!match) return null;
+  return { tab: match[1], row: Number(match[3]) - 1 };
 }
 /*EXP-PARSE-END*/
 
@@ -340,10 +352,20 @@ async function load(need) {
     const t = want[i], rows = vr.values || [];
     if (t === 'Access') { state.accessOk = true; rows.forEach(r => { if (r[0] !== undefined && r[1]) state.access[String(r[0]).trim()] = String(r[1]).trim().toLowerCase(); }); }
     else if (t === EXPENSE_LOG_TAB) {
-      parseExpenseLog(rows).filter(r => !r.annualCell).forEach(r => {
-        const year = state.exp[r.year] || (state.exp[r.year] = { year: r.year, months: {} });
-        const month = year.months[r.month] || (year.months[r.month] = { items: [], sheetTotal: null });
-        month.items.push(r.item);
+      parseExpenseLog(rows).forEach(r => {
+        if (!r.annualCell) {
+          const year = state.exp[r.year] || (state.exp[r.year] = { year: r.year, months: {} });
+          const month = year.months[r.month] || (year.months[r.month] = { items: [], sheetTotal: null });
+          month.items.push(r.item);
+          return;
+        }
+        const ref = parseAnnualCellRow(r.annualCell);
+        if (!ref) return;
+        const year = state.exp[r.year];
+        if (!year || (year.tab && year.tab.toLowerCase() !== ref.tab.toLowerCase())) return;
+        const month = year.months[r.month];
+        const target = month && month.items.find(it => it.row === ref.row);
+        if (target && r.date) target.date = r.date;
       });
     }
     else if (/^expen/i.test(t)) { const e = parseExp(t, rows); if (e) state.exp[e.year] = e; }
@@ -383,7 +405,7 @@ function gate(flat, ok) {
 /* ---------- Shared: statement PDF helpers (libraries load on demand) ---------- */
 const SHARE_LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js', 'rr-fonts.js?v=1',
-  'rr-hindi-fonts.js?v=1', 'share-pdf.js?v=27'];
+  'rr-hindi-fonts.js?v=1', 'share-pdf.js?v=29'];
 const loadJs = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load ' + src.split('/').pop())); document.head.appendChild(s); });
 let shareLib = null;
 const loadShareLib = () => shareLib || (shareLib = (async () => { for (const u of SHARE_LIBS) await loadJs(u); })().catch(e => { shareLib = null; throw e; }));

@@ -713,7 +713,7 @@ summary:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
 .dialog-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 
 .tag{font-size:.7rem;border:1px solid var(--warn);color:var(--warn);border-radius:10px;padding:0 6px;margin-left:6px}
-.pr,.print-footer{display:none}
+.pr,.print-footer,.exp-print-only{display:none}
 
 /* Bottom navigation bar for mobile (Phase 5) */
 .bottom-nav{
@@ -804,4 +804,6 @@ summary:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
   .home-lists .chip span,.home-lists .chip small{color:#000}
   body.printing-single-month #expReportBody > *:not(.mo.is-print-target):not(.exp-print-legend):not(.print-footer){display:none!important}
   body.printing-single-month #expReportBody > .mo.is-print-target{display:block!important}
+  body.printing-single-month #balReportBody tr[data-ym]:not(.is-print-target){display:none!important}
+  .exp-print-only{display:table-cell!important;text-align:left;white-space:nowrap}
 }
