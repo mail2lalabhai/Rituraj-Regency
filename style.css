@@ -303,6 +303,9 @@ input[type=checkbox]:focus-visible{
 .search-row{display:flex;gap:8px;align-items:center}
 .search-input{flex:1;min-width:0}
 .search-row .btn{flex:0 0 auto}
+.exp-month-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.exp-month-bar select{flex:1 1 200px;min-width:160px;width:auto}
+.exp-month-bar label{font-weight:700;font-size:.9rem}
 .filter-pills{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .filter-pill{
   display:inline-flex;
@@ -420,6 +423,7 @@ code{background:var(--bg);padding:1px 5px;border-radius:4px;word-break:break-all
   .site-brand-logo{width:40px;height:40px}
   h1{font-size:1.1rem}
   .btn,.nav a,.yb,.checkbox-label,.filter-pill,.back-link,.site-footer a,.page-subnav a{min-height:44px}
+  .exp-month-bar select{flex:1 1 100%;width:100%}
   .scroll{overflow-x:visible;background-image:none}
   table{min-width:0;table-layout:fixed}
   thead{display:none}
@@ -798,4 +802,6 @@ summary:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
   .home-lists .chip{appearance:none;width:100%;padding:4px;border:1px solid #999;border-radius:4px;background:#fff;color:#000;text-align:left;break-inside:avoid}
   .home-lists .chip.is-pending,.home-lists .chip.is-cleared,.home-lists .chip.is-advance{border-left:1px solid #999}
   .home-lists .chip span,.home-lists .chip small{color:#000}
+  body.printing-single-month #expReportBody > *:not(.mo.is-print-target):not(.exp-print-legend):not(.print-footer){display:none!important}
+  body.printing-single-month #expReportBody > .mo.is-print-target{display:block!important}
 }

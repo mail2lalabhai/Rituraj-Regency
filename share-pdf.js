@@ -332,3 +332,84 @@ window.rrShareMonthlyReceivedPdf = async function (d) {
   window.open('https://wa.me/?text=' + encodeURIComponent(text + ' (The PDF was saved on this device; please attach it.)'), '_blank');
   return 'saved';
 };
+
+window.rrBuildMonthlyExpensesPdf = function (d) {
+  const { jsPDF } = window.jspdf;
+  const fmt = n => '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN') + (n < 0 ? ' Cr' : '');
+  const isSpecial = n => typeof EXP_SPECIAL !== 'undefined' && Array.isArray(EXP_SPECIAL) && EXP_SPECIAL.some(w => String(n ?? '').toLowerCase().includes(w));
+  const month = MONFULL[d.month], period = month + ' ' + d.year;
+  const printedAt = d.printedAt || new Date().toLocaleDateString('en-IN');
+  const items = d.items || [];
+  const total = items.reduce((s, x) => s + x.amt, 0);
+  const body = items.map(x => [
+    String(x.name ?? '') + (isSpecial(x.name) ? ' (special)' : ''),
+    String(x.comment ?? ''),
+    fmt(x.amt)
+  ]);
+  const foot = [['Month total', '', fmt(total)]];
+  const doc = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' });
+  addRrFonts(doc);
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 20;
+  addBrandHeader(doc, M, 12, 'Monthly Expenses Statement');
+  doc.setFont('RR', 'bold'); doc.setFontSize(10);
+  doc.text(period, M, 76);
+  doc.setFont('RR', 'normal'); doc.setFontSize(8);
+  doc.text('Printed ' + printedAt, M, 89);
+  doc.autoTable({
+    startY: 100, margin: { left: M, right: M, bottom: 32 },
+    rowPageBreak: 'avoid',
+    head: [['Category', 'Note', 'Amount']],
+    body, foot,
+    styles: { font: 'RR', fontSize: 9, cellPadding: 4, overflow: 'linebreak', valign: 'middle' },
+    headStyles: { fillColor: [15, 76, 74], textColor: 255, fontStyle: 'bold', fontSize: 8.5 },
+    footStyles: { fillColor: [238, 243, 242], textColor: 20, fontStyle: 'bold' },
+    didParseCell(data) {
+      if ((data.section === 'head' || data.section === 'foot') && data.column.index === 2) {
+        data.cell.styles.halign = 'right';
+      }
+    },
+    columnStyles: {
+      0: { cellWidth: 190, halign: 'left' },
+      1: { cellWidth: 270, halign: 'left' },
+      2: { cellWidth: 95, halign: 'right' }
+    }
+  });
+  let y = doc.lastAutoTable.finalY + 14;
+  if (d.sheetTotal !== null && d.sheetTotal !== undefined && Math.abs(d.sheetTotal - total) > 0.5) {
+    const warnLines = doc.splitTextToSize('Warning: Sheet total is ' + fmt(d.sheetTotal) + '; items sum to ' + fmt(total) + '.', W - M * 2);
+    if (y + warnLines.length * 10 > H - 28) { doc.addPage(); y = M; }
+    doc.setFont('RR', 'bold'); doc.setFontSize(8.5); doc.setTextColor(160, 40, 20);
+    doc.text(warnLines, M, y);
+    doc.setTextColor(20, 20, 20);
+    y += warnLines.length * 10 + 6;
+  }
+  const legendLines = doc.splitTextToSize('Cr = credit (money back, reduces the total). "special" marks one-off items that are still included in the totals.', W - M * 2);
+  if (y + legendLines.length * 10 > H - 24) { doc.addPage(); y = M; }
+  doc.setFont('RR', 'normal'); doc.setFontSize(8); doc.setTextColor(85, 85, 85);
+  doc.text(legendLines, M, y);
+  doc.setTextColor(20, 20, 20);
+  const pages = doc.getNumberOfPages();
+  for (let i = 1; i <= pages; i++) {
+    doc.setPage(i); doc.setFont('RR', 'normal'); doc.setFontSize(8);
+    doc.text('Rituraj Regency · ' + period + ' · Page ' + i + ' of ' + pages, W / 2, H - 12, { align: 'center' });
+  }
+  const fname = 'Monthly-Expenses_' + month + '-' + d.year + '.pdf';
+  const file = new File([doc.output('blob')], fname, { type: 'application/pdf' });
+  const text = 'Rituraj Regency expenses for ' + period + '. Total: ' + fmt(total) + '.';
+  return { doc, file, fname, text };
+};
+
+window.rrShareMonthlyExpensesPdf = async function (d) {
+  const { doc, file, fname, text } = window.rrBuildMonthlyExpensesPdf(d);
+  if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: 'Expenses – ' + MONFULL[d.month] + ' ' + d.year, text });
+      return 'shared';
+    } catch (e) {
+      if (!e || e.name !== 'NotAllowedError') throw e;
+    }
+  }
+  doc.save(fname);
+  window.open('https://wa.me/?text=' + encodeURIComponent(text + ' (The PDF was saved on this device; please attach it.)'), '_blank');
+  return 'saved';
+};
