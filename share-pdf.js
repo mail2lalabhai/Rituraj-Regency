@@ -336,6 +336,13 @@ window.rrShareMonthlyReceivedPdf = async function (d) {
 window.rrBuildMonthlyExpensesPdf = function (d) {
   const { jsPDF } = window.jspdf;
   const fmt = n => '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN') + (n < 0 ? ' Cr' : '');
+  const fmtDate = iso => {
+    if (typeof formatExpenseDateShort === 'function') return formatExpenseDateShort(iso);
+    const match = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return '';
+    const monthIdx = Number(match[2]) - 1;
+    return monthIdx >= 0 && monthIdx <= 11 ? match[3] + ':' + MONFULL[monthIdx].slice(0, 3) : '';
+  };
   const isSpecial = n => typeof EXP_SPECIAL !== 'undefined' && Array.isArray(EXP_SPECIAL) && EXP_SPECIAL.some(w => String(n ?? '').toLowerCase().includes(w));
   const month = MONFULL[d.month], period = month + ' ' + d.year;
   const printedAt = d.printedAt || new Date().toLocaleDateString('en-IN');
@@ -344,9 +351,10 @@ window.rrBuildMonthlyExpensesPdf = function (d) {
   const body = items.map(x => [
     String(x.name ?? '') + (isSpecial(x.name) ? ' (special)' : ''),
     String(x.comment ?? ''),
+    fmtDate(x.date),
     fmt(x.amt)
   ]);
-  const foot = [['Month total', '', fmt(total)]];
+  const foot = [['Month total', '', '', fmt(total)]];
   const doc = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' });
   addRrFonts(doc);
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 20;
@@ -358,20 +366,21 @@ window.rrBuildMonthlyExpensesPdf = function (d) {
   doc.autoTable({
     startY: 100, margin: { left: M, right: M, bottom: 32 },
     rowPageBreak: 'avoid',
-    head: [['Category', 'Note', 'Amount']],
+    head: [['Category', 'Note', 'Date', 'Amount']],
     body, foot,
     styles: { font: 'RR', fontSize: 9, cellPadding: 4, overflow: 'linebreak', valign: 'middle' },
     headStyles: { fillColor: [15, 76, 74], textColor: 255, fontStyle: 'bold', fontSize: 8.5 },
     footStyles: { fillColor: [238, 243, 242], textColor: 20, fontStyle: 'bold' },
     didParseCell(data) {
-      if ((data.section === 'head' || data.section === 'foot') && data.column.index === 2) {
+      if ((data.section === 'head' || data.section === 'foot') && data.column.index === 3) {
         data.cell.styles.halign = 'right';
       }
     },
     columnStyles: {
-      0: { cellWidth: 190, halign: 'left' },
-      1: { cellWidth: 270, halign: 'left' },
-      2: { cellWidth: 95, halign: 'right' }
+      0: { cellWidth: 165, halign: 'left' },
+      1: { cellWidth: 240, halign: 'left' },
+      2: { cellWidth: 55, halign: 'left' },
+      3: { cellWidth: 95, halign: 'right' }
     }
   });
   let y = doc.lastAutoTable.finalY + 14;
@@ -404,6 +413,78 @@ window.rrShareMonthlyExpensesPdf = async function (d) {
   if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
       await navigator.share({ files: [file], title: 'Expenses – ' + MONFULL[d.month] + ' ' + d.year, text });
+      return 'shared';
+    } catch (e) {
+      if (!e || e.name !== 'NotAllowedError') throw e;
+    }
+  }
+  doc.save(fname);
+  window.open('https://wa.me/?text=' + encodeURIComponent(text + ' (The PDF was saved on this device; please attach it.)'), '_blank');
+  return 'saved';
+};
+
+window.rrBuildMonthlyBalancePdf = function (d) {
+  const { jsPDF } = window.jspdf;
+  const fmt = n => (n < 0 ? '-' : '') + '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN');
+  const status = n => n > 0 ? 'Available with society' : n < 0 ? 'Advance due to members' : 'Balanced';
+  const month = MONFULL[d.month], period = month + ' ' + d.year;
+  const printedAt = d.printedAt || new Date().toLocaleDateString('en-IN');
+  const doc = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' });
+  addRrFonts(doc);
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 20;
+  addBrandHeader(doc, M, 12, 'Monthly Society Balance');
+  doc.setFont('RR', 'bold'); doc.setFontSize(10);
+  doc.text(period, M, 76);
+  doc.setFont('RR', 'normal'); doc.setFontSize(8);
+  doc.text('Printed ' + printedAt, M, 89);
+  const introLines = doc.splitTextToSize("Cash in hand is read directly from each maintenance sheet's Cash in Hand row. Received totals and recorded expenses are shown for context; they are not used to calculate this value.", W - M * 2);
+  doc.text(introLines, M, 102);
+  const statusText = status(d.cashInHand);
+  doc.autoTable({
+    startY: 102 + introLines.length * 10 + 8, margin: { left: M, right: M, bottom: 32 },
+    rowPageBreak: 'avoid',
+    head: [['Month', 'Received', 'Expenses', 'Cash in hand (sheet)']],
+    body: [[period, fmt(d.received), fmt(d.expenses), fmt(d.cashInHand) + '\n' + statusText]],
+    styles: { font: 'RR', fontSize: 9.5, cellPadding: 6, overflow: 'linebreak', valign: 'middle' },
+    headStyles: { fillColor: [15, 76, 74], textColor: 255, fontStyle: 'bold', fontSize: 8.5 },
+    didParseCell(data) {
+      if (data.section === 'head' && data.column.index >= 1) {
+        data.cell.styles.halign = 'right';
+      }
+      if (data.section === 'body' && data.column.index === 3) {
+        data.cell.styles.fontStyle = 'bold';
+        data.cell.styles.textColor = d.cashInHand < 0 ? [179, 64, 42] : [31, 122, 77];
+      }
+    },
+    columnStyles: {
+      0: { cellWidth: 135, halign: 'left' },
+      1: { cellWidth: 120, halign: 'right' },
+      2: { cellWidth: 120, halign: 'right' },
+      3: { cellWidth: 180, halign: 'right' }
+    }
+  });
+  let y = doc.lastAutoTable.finalY + 14;
+  const noteLines = doc.splitTextToSize('Positive values indicate funds available with the society; negative values indicate an advance due to members.', W - M * 2);
+  if (y + noteLines.length * 10 > H - 24) { doc.addPage(); y = M; }
+  doc.setFont('RR', 'normal'); doc.setFontSize(8); doc.setTextColor(85, 85, 85);
+  doc.text(noteLines, M, y);
+  doc.setTextColor(20, 20, 20);
+  const pages = doc.getNumberOfPages();
+  for (let i = 1; i <= pages; i++) {
+    doc.setPage(i); doc.setFont('RR', 'normal'); doc.setFontSize(8);
+    doc.text('Rituraj Regency · ' + period + ' · Page ' + i + ' of ' + pages, W / 2, H - 12, { align: 'center' });
+  }
+  const fname = 'Monthly-Balance_' + month + '-' + d.year + '.pdf';
+  const file = new File([doc.output('blob')], fname, { type: 'application/pdf' });
+  const text = 'Rituraj Regency monthly balance for ' + period + '. Cash in hand: ' + fmt(d.cashInHand) + ' (' + statusText + ').';
+  return { doc, file, fname, text };
+};
+
+window.rrShareMonthlyBalancePdf = async function (d) {
+  const { doc, file, fname, text } = window.rrBuildMonthlyBalancePdf(d);
+  if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: 'Monthly Balance – ' + MONFULL[d.month] + ' ' + d.year, text });
       return 'shared';
     } catch (e) {
       if (!e || e.name !== 'NotAllowedError') throw e;

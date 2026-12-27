@@ -6,7 +6,7 @@
 <title>Rituraj Regency – Expenses</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=32">
+<link rel="stylesheet" href="style.css?v=34">
 </head>
 <body>
 <a class="skip-link" href="#app">Skip to main content</a>
@@ -16,12 +16,13 @@
 <main id="app" tabindex="-1"><div class="card">Loading…</div></main>
 <footer class="site-footer noprint"><a href="privacy-terms.html#privacy">Privacy Policy</a><a href="privacy-terms.html#terms">Terms of Service</a></footer>
 </div>
-<script src="common.js?v=31"></script>
+<script src="common.js?v=33"></script>
 <script>
 /* ---------- Expenses: month-wise, year by year ---------- */
 let activeExpensesTab = 'expenses';
 let expSearchQuery = '';
 let selectedExpYm = '';
+let selectedBalYm = '';
 let activeExpPrintCleanup = null;
 function expensesTabBar() {
   if (!state.monthlyBalanceVisible) return '';
@@ -65,46 +66,209 @@ function bindExpensesTabs() {
     };
   });
 }
-function monthlyBalanceHtml() {
+function renderMonthlyBalanceView() {
   const now = new Date(Date.now() + 19800000), currentYear = now.getUTCFullYear(), currentMonth = now.getUTCMonth();
   const years = [...new Set([...Object.keys(state.years), ...Object.keys(state.exp)])]
     .map(Number).filter(y => y >= 2025 && y <= currentYear).sort((a, b) => a - b);
-  if (!years.length) return '<div class="card">No monthly Cash in Hand values are available from 2025 onward.</div>';
-  const rows = [];
-  for (const year of years) {
-    const annual = state.years[year];
-    if (!annual || !annual.received) return `<div class="card err">Cannot display the Monthly Balance: the ${year} maintenance sheet has no Total row with monthly received amounts.</div>`;
-    if (!annual.cashInHand) return `<div class="card err">Cannot display the Monthly Balance: the ${year} maintenance sheet has no row labeled Cash in Hand.</div>`;
-    const lastMonth = year === currentYear ? currentMonth : 11;
-    for (let month = 0; month <= lastMonth; month++) {
-      if (annual.received[month] === undefined) return `<div class="card err">Cannot display the Monthly Balance: the Total row in ${year} is missing ${MONFULL[month]}.</div>`;
-      if (annual.cashInHand[month] === undefined) return `<div class="card err">Cannot display the Monthly Balance: the Cash in Hand row in ${year} is missing ${MONFULL[month]}.</div>`;
-      const expenses = state.exp[year] && state.exp[year].months[month]
-        ? state.exp[year].months[month].items.reduce((sum, item) => sum + item.amt, 0) : 0;
-      rows.push({ year, month, received: annual.received[month], expenses, cashInHand: annual.cashInHand[month] });
-    }
+  if (!years.length) {
+    app.innerHTML = expensesTabBar() + wrapTabPanel('<div class="card">No monthly Cash in Hand values are available from 2025 onward.</div>');
+    bindExpensesTabs();
+    return;
   }
+  if (!state.balSel) state.balSel = new Set([years[years.length - 1]]);
+  const sel = state.balSel;
   const money = n => (n < 0 ? '−' : '') + inr(n);
   const status = n => n > 0 ? 'Available with society' : n < 0 ? 'Advance due to members' : 'Balanced';
-  const printed = new Date().toLocaleDateString('en-IN');
-  return `${printHeaderHtml('Monthly Society Balance', 'Printed ' + printed)}
-    <div class="card"><h2>Monthly Society Balance</h2>
+  const defaultMonthMsg = 'To send the PDF, choose WhatsApp from your device’s share sheet.';
+  const initialChosen = years.filter(y => sel.has(y));
+  const inner = `<div id="balPrHeader">${printHeaderHtml('Monthly Society Balance', 'Years: ' + (initialChosen.join(', ') || 'none') + ' · Printed ' + new Date().toLocaleDateString('en-IN'))}</div>
+    <div class="card noprint"><b>Select years to view or print</b>
+      <div class="tabs" role="group" aria-label="Years">${years.map(y => `<label class="yb"><input type="checkbox" data-y="${y}" ${sel.has(y) ? 'checked' : ''}> ${y}</label>`).join('')}
+        <button type="button" class="btn" id="ball">${initialChosen.length === years.length ? 'Clear all' : 'Select all'}</button>
+        <button type="button" class="btn main" id="bprt" ${initialChosen.length ? '' : 'disabled'}>Print / Save PDF</button></div>
+      <div class="exp-month-bar noprint">
+        <label class="mute" for="balMonthSelect">Month to print / share</label>
+        <select id="balMonthSelect" disabled><option value="">No months available</option></select>
+        <button type="button" class="btn" id="balMonthPrt" disabled>Print month</button>
+        <button type="button" class="btn main wa-button" id="balMonthShare" disabled>${waContent('Share PDF')}</button>
+      </div>
+      <p class="mute noprint" id="balMonthMsg" aria-live="polite">${defaultMonthMsg}</p>
+    </div>
+    <div id="balReportBody"></div>`;
+  app.innerHTML = expensesTabBar() + wrapTabPanel(inner);
+  bindExpensesTabs();
+  const body = $('balReportBody');
+  const prHeader = $('balPrHeader');
+  const ballBtn = $('ball');
+  const bprtBtn = $('bprt');
+  const monthSelect = $('balMonthSelect');
+  const monthPrtBtn = $('balMonthPrt');
+  const monthShareBtn = $('balMonthShare');
+  const monthMsg = $('balMonthMsg');
+  const setMonthMsg = (cls, text) => {
+    if (!monthMsg) return;
+    monthMsg.className = cls;
+    monthMsg.textContent = text;
+  };
+  let rowsByKey = new Map();
+  const updateMonthOptions = rows => {
+    if (!rows.length) {
+      selectedBalYm = '';
+      monthSelect.innerHTML = '<option value="">No months available</option>';
+      monthSelect.disabled = true;
+      monthPrtBtn.disabled = true;
+      monthShareBtn.disabled = true;
+      setMonthMsg('mute noprint', 'Select at least one year with monthly balance data to print or share a month.');
+      return;
+    }
+    const prevWasDisabled = monthSelect.disabled;
+    const curYm = `${currentYear}-${currentMonth}`;
+    let nextYm = selectedBalYm;
+    if (!rows.some(r => `${r.year}-${r.month}` === nextYm)) {
+      nextYm = rows.some(r => `${r.year}-${r.month}` === curYm) ? curYm : `${rows[0].year}-${rows[0].month}`;
+    }
+    selectedBalYm = nextYm;
+    monthSelect.innerHTML = rows.map(r => `<option value="${r.year}-${r.month}">${esc(MONFULL[r.month] + ' ' + r.year)}</option>`).join('');
+    monthSelect.value = nextYm;
+    monthSelect.disabled = false;
+    monthPrtBtn.disabled = false;
+    monthShareBtn.disabled = false;
+    if (prevWasDisabled) setMonthMsg('mute noprint', defaultMonthMsg);
+  };
+  const renderBalBody = () => {
+    if (activeExpPrintCleanup) activeExpPrintCleanup();
+    const chosen = years.filter(y => sel.has(y));
+    const printed = new Date().toLocaleDateString('en-IN');
+    const prLine = 'Years: ' + (chosen.join(', ') || 'none') + ' · Printed ' + printed;
+    if (prHeader) prHeader.innerHTML = printHeaderHtml('Monthly Society Balance', prLine);
+    if (ballBtn) ballBtn.textContent = chosen.length === years.length ? 'Clear all' : 'Select all';
+    if (bprtBtn) bprtBtn.disabled = !chosen.length;
+    if (!chosen.length) {
+      rowsByKey = new Map();
+      updateMonthOptions([]);
+      body.innerHTML = '<div class="card mute">Select at least one year.</div>';
+      return;
+    }
+    const rows = [];
+    const errors = [];
+    for (const year of [...chosen].sort((a, b) => b - a)) {
+      const annual = state.years[year];
+      if (!annual || !annual.received) { errors.push(`<div class="card err">Cannot display the Monthly Balance: the ${year} maintenance sheet has no Total row with monthly received amounts.</div>`); continue; }
+      if (!annual.cashInHand) { errors.push(`<div class="card err">Cannot display the Monthly Balance: the ${year} maintenance sheet has no row labeled Cash in Hand.</div>`); continue; }
+      const lastMonth = year === currentYear ? currentMonth : 11;
+      let yearErr = '';
+      const yearRows = [];
+      for (let month = lastMonth; month >= 0; month--) {
+        if (annual.received[month] === undefined) { yearErr = `<div class="card err">Cannot display the Monthly Balance: the Total row in ${year} is missing ${MONFULL[month]}.</div>`; break; }
+        if (annual.cashInHand[month] === undefined) { yearErr = `<div class="card err">Cannot display the Monthly Balance: the Cash in Hand row in ${year} is missing ${MONFULL[month]}.</div>`; break; }
+        const expenses = state.exp[year] && state.exp[year].months[month]
+          ? state.exp[year].months[month].items.reduce((sum, item) => sum + item.amt, 0) : 0;
+        yearRows.push({ year, month, received: annual.received[month], expenses, cashInHand: annual.cashInHand[month] });
+      }
+      if (yearErr) errors.push(yearErr);
+      else rows.push(...yearRows);
+    }
+    rowsByKey = new Map(rows.map(r => [`${r.year}-${r.month}`, r]));
+    updateMonthOptions(rows);
+    if (!rows.length) {
+      body.innerHTML = errors.join('') || '<div class="card mute">No monthly Cash in Hand values are available for the selected years.</div>';
+      return;
+    }
+    body.innerHTML = errors.join('') + `<div class="card"><h2>Monthly Society Balance</h2>
       <p class="mute">Cash in hand is read directly from each maintenance sheet’s Cash in Hand row. Received totals and recorded expenses are shown for context; they are not used to calculate this value.</p>
       <div class="scroll"><table class="monthly-balance-table"><thead><tr><th>Month</th><th>Received</th><th>Expenses</th><th>Cash in hand (sheet)</th></tr></thead><tbody>
-        ${rows.map(r => `<tr><td>${MONFULL[r.month]} ${r.year}</td><td data-label="Received">${money(r.received)}</td><td data-label="Expenses">${money(r.expenses)}</td><td data-label="Cash in hand (sheet)"><b>${money(r.cashInHand)}</b><br><span class="${r.cashInHand < 0 ? 'due' : 'ok'}">${status(r.cashInHand)}</span></td></tr>`).join('')}
+        ${rows.map(r => `<tr data-ym="${r.year}-${r.month}"><td>${MONFULL[r.month]} ${r.year}</td><td data-label="Received">${money(r.received)}</td><td data-label="Expenses">${money(r.expenses)}</td><td data-label="Cash in hand (sheet)"><b>${money(r.cashInHand)}</b><br><span class="${r.cashInHand < 0 ? 'due' : 'ok'}">${status(r.cashInHand)}</span></td></tr>`).join('')}
       </tbody></table></div>
       <p class="mute">Positive values indicate funds available with the society; negative values indicate an advance due to members.</p>
-      <button class="btn noprint" id="balancePrint">Print / Save PDF</button>
-      ${printFooterHtml('Monthly Society Balance · Printed ' + printed)}</div>`;
+      ${printFooterHtml('Monthly Society Balance · ' + prLine)}</div>`;
+  };
+  renderBalBody();
+  app.querySelectorAll('.yb input').forEach(cb => cb.onchange = () => {
+    cb.checked ? sel.add(+cb.dataset.y) : sel.delete(+cb.dataset.y);
+    renderBalBody();
+  });
+  ballBtn.onclick = () => {
+    const allSel = years.every(y => sel.has(y));
+    allSel ? sel.clear() : years.forEach(y => sel.add(y));
+    app.querySelectorAll('.yb input').forEach(cb => { cb.checked = sel.has(+cb.dataset.y); });
+    renderBalBody();
+  };
+  bprtBtn.onclick = () => {
+    if (activeExpPrintCleanup) activeExpPrintCleanup();
+    window.print();
+  };
+  monthSelect.onchange = () => {
+    selectedBalYm = monthSelect.value;
+    setMonthMsg('mute noprint', defaultMonthMsg);
+  };
+  monthPrtBtn.onclick = () => {
+    const val = monthSelect.value;
+    const r = rowsByKey.get(val);
+    if (!r) return;
+    if (activeExpPrintCleanup) activeExpPrintCleanup();
+    const targetEl = body.querySelector(`tr[data-ym="${val}"]`);
+    if (!targetEl) return;
+    const monthMeta = `${MONFULL[r.month]} ${r.year} · Printed ${new Date().toLocaleDateString('en-IN')}`;
+    const prevHeaderHtml = prHeader ? prHeader.innerHTML : '';
+    const prFooterEl = body.querySelector('.print-footer');
+    const prevFooterHtml = prFooterEl ? prFooterEl.innerHTML : '';
+    if (prHeader) prHeader.innerHTML = printHeaderHtml('Monthly Society Balance', monthMeta);
+    targetEl.classList.add('is-print-target');
+    if (prFooterEl) {
+      const footerWrap = document.createElement('div');
+      footerWrap.innerHTML = printFooterHtml('Monthly Society Balance · ' + monthMeta);
+      prFooterEl.innerHTML = footerWrap.firstElementChild ? footerWrap.firstElementChild.innerHTML : '';
+    }
+    document.body.classList.add('printing-single-month');
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      if (activeExpPrintCleanup === cleanup) activeExpPrintCleanup = null;
+      window.removeEventListener('afterprint', cleanup);
+      document.body.classList.remove('printing-single-month');
+      targetEl.classList.remove('is-print-target');
+      if (prHeader) prHeader.innerHTML = prevHeaderHtml;
+      if (prFooterEl && prFooterEl.isConnected) prFooterEl.innerHTML = prevFooterHtml;
+    };
+    activeExpPrintCleanup = cleanup;
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+  };
+  monthShareBtn.onclick = async () => {
+    const val = monthSelect.value;
+    const r = rowsByKey.get(val);
+    if (!r) return;
+    monthShareBtn.disabled = true;
+    setMonthMsg('mute noprint', 'Preparing PDF…');
+    try {
+      if (!window.rrShareMonthlyBalancePdf) await loadShareLib();
+      const result = await window.rrShareMonthlyBalancePdf({
+        year: r.year,
+        month: r.month,
+        received: r.received,
+        expenses: r.expenses,
+        cashInHand: r.cashInHand,
+        printedAt: new Date().toLocaleDateString('en-IN')
+      });
+      setMonthMsg('mute noprint', result === 'shared'
+        ? 'Share sheet opened. Choose WhatsApp and a recipient to send the PDF.'
+        : 'PDF saved. WhatsApp is opening with a message; attach the saved PDF before sending.');
+    } catch (e) {
+      setMonthMsg(e && e.name === 'AbortError' ? 'mute noprint' : 'err noprint',
+        e && e.name === 'AbortError' ? 'Sharing cancelled.' : 'Could not share the PDF: ' + ((e && e.message) || e));
+    } finally {
+      monthShareBtn.disabled = !(monthSelect.options.length > 0 && Boolean(monthSelect.value));
+    }
+  };
+  loadShareLib().catch(() => {});
 }
 function expView() {
   if (activeExpPrintCleanup) activeExpPrintCleanup();
   const ys = Object.keys(state.exp).map(Number).filter(y => Object.values(state.exp[y].months).some(m => m.items.length)).sort();
   if (!ys.length && !state.monthlyBalanceVisible) { app.innerHTML = monthlyBalanceSettingNotice() + '<div class="card">No expense records found.</div>'; return; }
   if (state.monthlyBalanceVisible && activeExpensesTab === 'balance') {
-    app.innerHTML = expensesTabBar() + wrapTabPanel(monthlyBalanceHtml());
-    bindExpensesTabs();
-    if ($('balancePrint')) $('balancePrint').onclick = () => window.print();
+    renderMonthlyBalanceView();
     return;
   }
   if (!ys.length) {
@@ -122,9 +286,9 @@ function expView() {
   const buildMonthSectionHtml = (y, m, items, sheetTotal, isFiltered) => {
     const t = items.reduce((s, x) => s + x.amt, 0);
     const bad = !isFiltered && sheetTotal !== null && Math.abs(sheetTotal - t) > 0.5;
-    return `<section class="mo card scroll" data-ym="${y}-${m}"><h2>${MONFULL[m]} ${y}</h2><table class="expense-items-table"><thead><tr><th>Category</th><th>Note</th><th>Amount</th></tr></thead><tbody>
-      ${items.map(x => `<tr><td>${esc(x.name)}${special(x.name) ? '<span class="tag">special</span>' : ''}</td><td${x.comment ? ' data-label="Note"' : ''} class="c${x.comment ? '' : ' empty-note'}">${esc(x.comment)}</td><td data-label="Amount">${fm(x.amt)}</td></tr>`).join('')}
-      <tr class="summary"><th>${isFiltered ? 'Matching total' : 'Month total'}</th><th></th><th>${fm(t)}${bad ? ` <span class="flag" title="The sheet's own total for this month is ${fm(sheetTotal)}; the items add up to ${fm(t)}.">⚠</span><span class="mismatch-note">Sheet total is ${fm(sheetTotal)}; items sum to ${fm(t)}</span>` : ''}</th></tr></tbody></table></section>`;
+    return `<section class="mo card scroll" data-ym="${y}-${m}"><h2>${MONFULL[m]} ${y}</h2><table class="expense-items-table"><thead><tr><th>Category</th><th>Note</th><th class="exp-print-only">Date</th><th>Amount</th></tr></thead><tbody>
+      ${items.map(x => `<tr><td>${esc(x.name)}${special(x.name) ? '<span class="tag">special</span>' : ''}</td><td${x.comment ? ' data-label="Note"' : ''} class="c${x.comment ? '' : ' empty-note'}">${esc(x.comment)}</td><td class="exp-print-only" data-label="Date">${esc(formatExpenseDateShort(x.date))}</td><td data-label="Amount">${fm(x.amt)}</td></tr>`).join('')}
+      <tr class="summary"><th>${isFiltered ? 'Matching total' : 'Month total'}</th><th></th><th class="exp-print-only"></th><th>${fm(t)}${bad ? ` <span class="flag" title="The sheet's own total for this month is ${fm(sheetTotal)}; the items add up to ${fm(t)}.">⚠</span><span class="mismatch-note">Sheet total is ${fm(sheetTotal)}; items sum to ${fm(t)}</span>` : ''}</th></tr></tbody></table></section>`;
   };
   const initialChosen = ys.filter(y => sel.has(y));
   const inner = monthlyBalanceSettingNotice() + `<div id="expPrHeader">${printHeaderHtml('Expenses Statement', 'Years: ' + (initialChosen.join(', ') || 'none') + ' · Printed ' + new Date().toLocaleDateString('en-IN'))}</div>
