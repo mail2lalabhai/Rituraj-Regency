@@ -243,10 +243,16 @@ window.rrBuildReceiptPdf = async function (r) {
   const enMonths = ['January','February','March','April','May','June','July','August','September','October','November','December'];
   const hiMonths = ['जनवरी','फ़रवरी','मार्च','अप्रैल','मई','जून','जुलाई','अगस्त','सितंबर','अक्टूबर','नवंबर','दिसंबर'];
   const monthEn = enMonths[r.month], monthHi = hiMonths[r.month];
-  const dateParts = String(r.dateTxt).match(/^(\d{2})-([A-Za-z]{3})-(\d{2})$/);
-  const dateMonth = dateParts && enMonths.findIndex(m => m.slice(0, 3).toLowerCase() === dateParts[2].toLowerCase());
-  if (!dateParts || dateMonth < 0) throw new Error('Unsupported payment date format for Hindi receipt.');
-  const dateTxtHi = dateParts[1] + '-' + hiMonths[dateMonth] + '-' + dateParts[3];
+  const toHindiDate = value => {
+    const parts = String(value).match(/^(\d{2})-([A-Za-z]{3})-(\d{2})$/);
+    const idx = parts && enMonths.findIndex(m => m.slice(0, 3).toLowerCase() === parts[2].toLowerCase());
+    return parts && idx >= 0 ? parts[1] + '-' + hiMonths[idx] + '-' + parts[3] : null;
+  };
+  const dateTxtHi = toHindiDate(r.dateTxt);
+  if (!dateTxtHi) throw new Error('Unsupported payment date format for Hindi receipt.');
+  const receiptDateTxt = r.receiptDate ? String(r.receiptDate).trim() : '';
+  const receiptDateHi = receiptDateTxt ? toHindiDate(receiptDateTxt) : null;
+  if (receiptDateTxt && !receiptDateHi) throw new Error('Unsupported receipt date format for Hindi receipt.');
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   addRrFonts(doc);
   const M = 48, W = doc.internal.pageSize.getWidth();
@@ -260,6 +266,7 @@ window.rrBuildReceiptPdf = async function (r) {
   const body = [
     [{ content: 'Flat No.', styles: { fontStyle: 'bold' } }, { content: String(r.flat), colSpan: 2, styles: { halign: 'center', fontStyle: 'bold' } }],
     [{ content: 'Receipt No.', styles: { fontStyle: 'bold' } }, { content: String(r.receipt), colSpan: 2, styles: { halign: 'center', fontStyle: 'bold' } }],
+    ...(receiptDateTxt ? [['Receipt date', receiptDateTxt, rrHindiCell('रसीद दिनांक: ' + receiptDateHi, languageWidth - 16)]] : []),
     ['Month', monthEn + ' ' + r.year, rrHindiCell('माह: ' + monthHi + ' ' + r.year, languageWidth - 16)],
     ['Amount received', fmt(r.paid) + ' via ' + mode[0] + ' on ' + r.dateTxt,
       rrHindiCell('प्राप्त राशि: ' + dateTxtHi + ' को ' + mode[1] + ' से ' + fmt(r.paid), languageWidth - 16)],

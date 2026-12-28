@@ -31,7 +31,7 @@ a.btn{display:inline-block;text-decoration:none;margin:4px 6px 4px 0}
     <button class="btn main" id="confirmOk" type="button">Confirm</button>
   </div>
 </dialog>
-<script src="common.js?v=30"></script>
+<script src="common.js?v=34"></script>
 <script>
 /* ===== MANAGER CONFIG – paste your two values ===== */
 const OAUTH_CLIENT_ID   = '767215235271-4urt2ac6ogl7b5i74ehalce7a4helk3n.apps.googleusercontent.com';
@@ -1136,7 +1136,7 @@ async function save() {
     }
     await loadData(); info();
     const latest = state.years[latestYear()].flats[flat];
-    lastSaved = { flat, year, month, prev: curRec, total: amt, paid: amt - curRec, mode, dateTxt: paidTxt, receipt, note, due: latest ? latest.due : 0 };
+    lastSaved = { flat, year, month, prev: curRec, total: amt, paid: amt - curRec, mode, dateTxt: paidTxt, receiptDate: dTxt(now), receipt, note, due: latest ? latest.due : 0 };
     $('mAmt').value = ''; $('mNote').value = '';
     msg.hidden = false;
     msg.className = auditError ? 'status-banner is-warning' : 'status-banner is-success';
